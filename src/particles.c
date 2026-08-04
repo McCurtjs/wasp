@@ -464,7 +464,7 @@ ParticleEffect ps_add_effect(
     .metadata = arr_particle_new(),
   };
 
-  map_effect_insert(ps->effects, name_copy->slice, effect);
+  map_effect_add(ps->effects, name_copy->slice, effect);
 
   return (ParticleEffect)effect;
 }
@@ -502,14 +502,14 @@ bool ps_set_effect_name(ParticleEffect _effect, slice_t name) {
   ParticleSystem_Internal* ps = (ParticleSystem_Internal*)_effect->system;
   assert(ps);
 
-  if (map_effect_contains_key(ps->effects, name)) return false;
-  map_effect_remove(ps->effects, effect->pub.name);
+  if (map_effect_has_key(ps->effects, name)) return false;
+  map_effect_erase(ps->effects, effect->pub.name);
 
   str_delete(&effect->name_internal);
   effect->name_internal = str_copy(name);
   effect->pub.name = effect->name_internal->slice;
 
-  return map_effect_insert(ps->effects, effect->pub.name, effect);
+  return map_effect_add(ps->effects, effect->pub.name, effect);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -112,7 +112,7 @@ Material_Internal* _mat_new(slice_t filename, mat_params_t params) {
     .img = NULL,
   };
 
-  map_material_insert(_all_materials_map, name, ret);
+  map_material_add(_all_materials_map, name, ret);
 
   return ret;
 }

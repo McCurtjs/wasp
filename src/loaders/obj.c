@@ -154,7 +154,7 @@ model_obj_t file_load_obj(slice_t text) {
   map_reserve(vmap, faces->size);
 
   obj_face_elem_t* arr_foreach(f, faces) {
-    res_ensure_t e = map_ensure(vmap, f);
+    map_ensure_t e = map_ensure(vmap, f);
     if (e.is_new) {
       obj_vertex_part_t* vert = arr_ref(verts, f->vert - 1);
       *(uint*)e.value = (uint)model.verts->size;

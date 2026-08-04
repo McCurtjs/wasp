@@ -1043,6 +1043,9 @@ void _editor_panel_effect(Game game, ParticleEffect effect) {
 
 void _editor_panel_emitter_basic(Game game, ParticleEmitter emitter) {
   ImVec2_c top_right = (ImVec2_c){ (float)game->window.w, 0 };
+
+  if (!emitter) return;
+
   igSetNextWindowPos(top_right, ImGuiCond_Always, (ImVec2_c) { 1, 0 });
   igSetNextWindowSize(_get_winsize(game), ImGuiCond_Always);
 

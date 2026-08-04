@@ -129,7 +129,7 @@ static void _render_group_expand_update_range(
 static void _renderer_callback_unregister_internal(
   Entity e, render_group_key_t key
 ) {
-  render_group_t* group = map_rg_ref(e->renderer->groups, key);
+  render_group_t* group = map_rg_ref(e->renderer->groups, &key);
   if (!group) return;
   pmap_remove(group->instances, e->render_id);
   group->update_full = true;
@@ -165,7 +165,7 @@ slotkey_t renderer_callback_entity_register(Entity e, Game game) {
 
   // get associated render group
   render_group_key_t key = { e->model, e->material, !!e->is_static };
-  res_ensure_rg_t group_slot = map_rg_ensure(e->renderer->groups, key);
+  res_ensure_rg_t group_slot = map_rg_ensure(e->renderer->groups, &key);
 
   if (group_slot.is_new) {
     attribute_format_t attrib_format = e->renderer->shader->attrib_format;
@@ -209,7 +209,7 @@ slotkey_t renderer_callback_entity_update(Entity e) {
   }
 
   render_group_key_t key = { e->model, e->material, !!e->is_static };
-  render_group_t* group = map_rg_ref(e->renderer->groups, key);
+  render_group_t* group = map_rg_ref(e->renderer->groups, &key);
   assert(group);
   assert(group->instances);
 
@@ -231,7 +231,7 @@ void* renderer_callback_entity_attributes(Entity e, bool update) {
   assert(e->render_id.hash);
 
   render_group_key_t key = { e->model, e->material, !!e->is_static };
-  render_group_t* group = map_rg_ref(e->renderer->groups, key);
+  render_group_t* group = map_rg_ref(e->renderer->groups, &key);
   assert(group);
   assert(group->instances);
 

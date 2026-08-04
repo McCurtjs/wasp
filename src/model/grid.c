@@ -62,7 +62,7 @@ typedef struct Model_Internal_Grid {
 ////////////////////////////////////////////////////////////////////////////////
 
 Model model_new_grid(model_grid_param_t param) {
-  static slice_t _name_grid = STRL("grid");
+  static slice_t _name_grid = slice_static("grid");
 
   Model_Internal_Grid* grid = malloc(sizeof(Model_Internal_Grid));
   assert(grid);

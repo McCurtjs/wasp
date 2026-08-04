@@ -53,7 +53,7 @@ typedef struct Model_Internal_Primitive {
 ////////////////////////////////////////////////////////////////////////////////
 
 static Model _model_new_cube(void) {
-  static slice_t _name_cube = STRL("cube");
+  static slice_t _name_cube = slice_static("cube");
 
   Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
   assert(model);
@@ -85,7 +85,7 @@ static Model _model_new_cube(void) {
 ////////////////////////////////////////////////////////////////////////////////
 
 static Model _model_new_cube_color(void) {
-  static slice_t _name_cube_color = STRL("cube_color");
+  static slice_t _name_cube_color = slice_static("cube_color");
 
   Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
   assert(model);
@@ -117,7 +117,7 @@ static Model _model_new_cube_color(void) {
 ////////////////////////////////////////////////////////////////////////////////
 
 static Model _model_new_frame(void) {
-  static slice_t _name_frame = STRL("frame");
+  static slice_t _name_frame = slice_static("frame");
 
   Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
   assert(model);
@@ -149,7 +149,7 @@ static Model _model_new_frame(void) {
 ////////////////////////////////////////////////////////////////////////////////
 
 static Model _model_new_particle(void) {
-  static slice_t _name_particle = STRL("particle");
+  static slice_t _name_particle = slice_static("particle");
 
   Model_Internal_Primitive* model = malloc(sizeof(*model));
   assert(model);

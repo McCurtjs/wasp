@@ -48,7 +48,7 @@ extern Array _new_models;
 ////////////////////////////////////////////////////////////////////////////////
 
 Model model_new_sprites(vec2i grid) {
-  static slice_t _name_sprites = STRL("sprites");
+  static slice_t _name_sprites = slice_static("sprites");
 
   Model_Internal_Sprites* sprites = malloc(sizeof(Model_Internal_Sprites));
   assert(sprites);

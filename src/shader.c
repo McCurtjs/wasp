@@ -215,7 +215,7 @@ static gl_shader_t* _part_get_or_create(
   // Use ref/emplace here instead of ensure because the map doesn't store an
   //    extra copy of the key, instead just using the string allocated by the
   //    shader to match object lifetimes.
-  ret = map_part_ref(_all_parts_map, file_or_name);
+  ret = map_part_ref(_all_parts_map, &file_or_name);
   if (ret) {
     assert(ret->type == type);
     return ret;
@@ -223,7 +223,7 @@ static gl_shader_t* _part_get_or_create(
 
   String key_copy = str_copy(file_or_name);
 
-  ret = map_part_emplace(_all_parts_map, key_copy->slice);
+  ret = map_part_emplace(_all_parts_map, &key_copy->slice);
 
   *ret = (gl_shader_t) {
     .handle = 0,
@@ -285,7 +285,7 @@ static Shader_Internal* _shader_get_or_create(slice_t name) {
     .uniforms = map_int_new(),
   };
 
-  map_shader_insert(_all_shaders_map, ret->pub.name, ret);
+  map_shader_add(_all_shaders_map, ret->pub.name, ret);
 
   return ret;
 }
@@ -351,8 +351,8 @@ static bool _shader_link_check(Shader_Internal* shader) {
 
   if (shader->pub.status == S_READY) return true;
 
-  gl_shader_t* vert = map_part_ref(_all_parts_map, shader->vert_filename);
-  gl_shader_t* frag = map_part_ref(_all_parts_map, shader->frag_filename);
+  gl_shader_t* vert = map_part_ref(_all_parts_map, &shader->vert_filename);
+  gl_shader_t* frag = map_part_ref(_all_parts_map, &shader->frag_filename);
 
   if (shader->pub.status == S_LOADING) {
     if (vert->status == S_READY && frag->status == S_READY) {
@@ -606,7 +606,7 @@ int shader_uniform_loc(Shader s_in, const char* name) {
   assert(s->pub.status == S_READY);
 
   slice_t name_slice = slice_from_c_str(name);
-  res_ensure_int_t slot = map_int_ensure(s->uniforms, name_slice);
+  res_ensure_int_t slot = map_int_ensure(s->uniforms, &name_slice);
 
   if (slot.is_new) {
     *(GLint*)slot.value = glGetUniformLocation(s->program_handle, name);
@@ -628,7 +628,7 @@ int shader_attribute_loc(Shader s_in, const char* name) {
   assert(s->pub.status == S_READY);
 
   slice_t name_slice = slice_from_c_str(name);
-  res_ensure_int_t slot = map_int_ensure(s->uniforms, name_slice);
+  res_ensure_int_t slot = map_int_ensure(s->uniforms, &name_slice);
 
   if (slot.is_new) {
     *slot.value = glGetAttribLocation(s->program_handle, name);
@@ -668,8 +668,8 @@ void _gl_shader_update_program(Shader_Internal* s, gl_shader_t* part) {
     return;
   }
 
-  if (!vert) vert = map_part_ref(_all_parts_map, s->vert_filename);
-  if (!frag) frag = map_part_ref(_all_parts_map, s->frag_filename);
+  if (!vert) vert = map_part_ref(_all_parts_map, &s->vert_filename);
+  if (!frag) frag = map_part_ref(_all_parts_map, &s->frag_filename);
 
   assert(vert);
   assert(frag);
