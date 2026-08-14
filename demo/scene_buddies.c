@@ -77,6 +77,8 @@ HMap_vsk unit_map = NULL;
 Array_sk cards = NULL;
 
 slotkey_t selected_tile = { 0 };
+slotkey_t selected_card = { 0 };
+slotkey_t card_fan_id = { 0 };
 
 vec2i selector = { 0 };
 
@@ -96,6 +98,27 @@ static Entity pos2ety(vec3 pos) {
   tile_t* tile = smap_tile_ref(tiles, tile_id);
   if (!tile) return NULL;
   return entity_ref(tile->entity_id);
+}
+
+void _add_card_to_hand(Game game, int card_type) {
+  assert(card_fan_id.hash);
+  assert(card_type >= 0);
+  assert(card_type < game->demo->materials.atlas->layers);
+
+  quat fan_tilt = q4axang(v3up, 0.1f);
+
+  slotkey_t card_id = entity_add_local(&(entity_desc_t) {
+    .name = S("card"),
+    .parent_id = card_fan_id,
+    .model = game->demo->models.card,
+    .material = game->demo->materials.atlas,
+    .material_index = card_type,
+    .renderer = renderer_pbr,
+    .rot = fan_tilt,
+    .tint = b4white,
+  });
+
+  arr_sk_add_back(cards, card_id);
 }
 
 void _behavior_tile_selector(Game game, Entity _selector, float dt) {
@@ -177,12 +200,87 @@ void _behavior_unit(Game game, Entity e, float dt) {
 
 }
 
+static slotkey_t _cards_backlight = { 0 };
+void _behavior_fan_ui(Game game, Entity e, float dt) {
+  UNUSED(dt);
+
+  // Center the card fan at the bottom of the screen in front of the camera
+  vec3 cam_right = v3cross(game->camera.front, game->camera.up);
+  vec3 cam_up = v3norm(v3cross(cam_right, game->camera.front));
+
+  vec3 fan_origin = v3add(game->camera.pos,
+    v3sub(game->camera.front, v3scale(cam_up, 0.5f))
+  );
+  quat fan_orientation = q4look(v3neg(game->camera.front), cam_up);
+  entity_teleport(e, fan_origin, fan_orientation);
+
+  // Always keep the light behind the card fan
+  light_t* light = light_ref(_cards_backlight);
+  if (light) {
+    light->pos = game->camera.pos;
+  }
+
+  // Position the cards within the hand
+  if (cards->size > 0) {
+    float fan_width = i2aspect(game->window);
+    float spacing = 0;
+    if (cards->size > 1) {
+      float max_spacing = 0.25f;
+      spacing = MIN(max_spacing, fan_width / ((float)cards->size - 1.f));
+    }
+    float slot_pos = -(spacing / 2.f * ((float)cards->size - 1));
+
+    float mouse_x = game->input.mouse.pos.x * fan_width / 2.f;
+    float mouse_y = game->input.mouse.pos.y;
+
+    slotkey_t hovered = SK_NULL;
+
+    for (index_t i = 0; i < cards->size; ++i) {
+      Entity card = entity_ref(cards->begin[i]);
+
+      vec3 target_pos = v3f(slot_pos, 0, 0);
+
+      target_pos.y = sinf(2.f * game->scene_time + 4.f * slot_pos) * 0.02f;
+      target_pos.y -= 0.2f * (slot_pos * slot_pos);
+
+      if (mouse_y < -0.55f - (0.2f * (slot_pos * slot_pos))) {
+        if (mouse_x > slot_pos - spacing / 2.f
+        &&  mouse_x <= slot_pos + spacing / 2.f
+        ) {
+          target_pos.y = 0.12f;
+          target_pos.z = 0.03f;
+          hovered = card->id;
+        }
+        else {
+          target_pos.x -= 0.04f * copysignf
+          ( logf((float)fabs(mouse_x - slot_pos))
+          , mouse_x - slot_pos
+          );
+        }
+      }
+
+      if (card->id.hash == selected_card.hash) {
+        target_pos = v3f(fan_width / 2.3f, 0.5f, 0.f);
+      }
+
+      target_pos = v3mid(card->pos_local, target_pos);
+      entity_set_local_position(card, target_pos);
+      slot_pos += spacing;
+    }
+
+    if (hovered.hash && input_triggered(IN_CLICK)) {
+      selected_card = hovered;
+    }
+  }
+}
+
 void _unload_buddies(Game game) {
   UNUSED(game);
   smap_tile_delete(&tiles);
   smap_unit_delete(&units);
   map_vsk_delete(&tile_map);
   map_vsk_delete(&unit_map);
+  arr_sk_delete(&cards);
 }
 
 scene_unload_fn_t scene_load_buddies(Game game) {
@@ -192,6 +290,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   tile_map = map_vsk_new();
   units = smap_unit_new();
   unit_map = map_vsk_new();
+  cards = arr_sk_new();
   selected_tile = SK_NULL;
   tiles_settled = 0;
 
@@ -202,14 +301,13 @@ scene_unload_fn_t scene_load_buddies(Game game) {
 
   light_add((light_t) {
     .intensity = 2000.f,
-      .color = c4white.rgb,
-      .pos = v3f(-10, 12, 5),
+    .color = c4white.rgb,
+    .pos = v3f(-10, 12, 5),
   });
 
-  light_add((light_t) {
-    .intensity = 100.f,
-      .color = v3f(1, 1, 0.9f),
-      .pos = game->camera.pos,
+  _cards_backlight = light_add((light_t) {
+    .intensity = 40.f,
+    .color = v3f(1, 1, 0.9f),
   });
 
   gfx_set_vsync(true);
@@ -227,7 +325,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
     .behavior = _behavior_camera_test,
   });
 
-  /*
+  //*
   // Tile selection logic
   slotkey_t board_id = entity_add(&(entity_desc_t) {
     .name = S("Game Board"),
@@ -288,37 +386,49 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   //*/
 
   // Create cards
-  //vec3 fan_origin = v3add(game->camera.pos,
-  //  v3sub(game->camera.front, v3scale(game->camera.up, 2.f))
-  //);
-  //quat fan_orientation = q4look(v3neg(game->camera.front), game->camera.up);
+  vec3 fan_origin = v3add(game->camera.pos,
+    v3sub(game->camera.front, v3scale(game->camera.up, 2.f))
+  );
+  quat fan_orientation = q4look(v3neg(game->camera.front), game->camera.up);
 
-  slotkey_t fan_id = entity_add(&(entity_desc_t) {
+  card_fan_id = entity_add(&(entity_desc_t) {
     .name = S("card_fan"),
-    .model = demo->models.color_cube,
-    .onrender = render_basic,
-  });
-
-  slotkey_t card_id =
-  entity_add(&(entity_desc_t) {
-    .name = S("card_test"),
-    .parent_id = fan_id,
-    /*
-    .model = demo->models.card,
-    .material = demo->materials.atlas,
+    .model = demo->models.gizmo,
     .pos = fan_origin,
     .rot = fan_orientation,
-    .renderer = renderer_pbr,
-    /*/
+    .scale = 0.6f,
+    .onrender = render_debug,
+    .behavior = _behavior_fan_ui,
+  });
+
+  _add_card_to_hand(game, 0);
+  _add_card_to_hand(game, 1);
+  _add_card_to_hand(game, 2);
+  _add_card_to_hand(game, 3);
+  _add_card_to_hand(game, 4);
+  _add_card_to_hand(game, 5);
+  _add_card_to_hand(game, 6);
+  _add_card_to_hand(game, 7);
+  _add_card_to_hand(game, 8);
+  _add_card_to_hand(game, 9);
+  _add_card_to_hand(game, 10);
+  _add_card_to_hand(game, 11);
+  _add_card_to_hand(game, 12);
+  _add_card_to_hand(game, 13);
+  _add_card_to_hand(game, 14);
+  _add_card_to_hand(game, 15);
+
+  /*
+  slotkey_t card_id = entity_add_local(&(entity_desc_t) {
+    .name = S("block_line_test"),
+    .parent_id = card_fan_id,
     .model = demo->models.color_cube,
     .pos = v3f(2, 0, 0),
     .scale = 0.8f,
     .onrender = render_basic,
-    //*/
     .tint = b4white,
   });
 
-  //*
   entity_add(&(entity_desc_t) {
     .name = S("sub-child"),
     .parent_id = card_id,

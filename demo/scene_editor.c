@@ -420,11 +420,14 @@ Entity _editor_set_entity(Game game, slotkey_t entity_id) {
   Entity ret = entity_ref(entity_id);
 
   if (ret) {
+    transform_t transform =
+      _transform_local ? ret->transform_local : ret->transform;
+
     _selected_entity = entity_id;
-    _selected_euler = v3euler(ret->rot);
-    _selected_axis = q4axis(ret->rot);
-    _selected_angle = q4angle(ret->rot);
-    _selected_rot = ret->rot;
+    _selected_euler = v3euler(transform.rot);
+    _selected_axis = q4axis(transform.rot);
+    _selected_angle = q4angle(transform.rot);
+    _selected_rot = transform.rot;
   }
   else {
     _selected_entity = SK_NULL;
@@ -825,6 +828,9 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
       , "Quaternion"
       };
 
+      transform_t selected_transform =
+        _transform_local ? entity->transform_local : entity->transform;
+
       igText("Rotation format:");
       igPushItemWidth(-1);
       if (igBeginCombo("##scene_select"
@@ -838,10 +844,10 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
           , v2imzero
           )) {
             _rotation_format = i;
-            _selected_euler = v3euler(entity->rot);
-            _selected_axis = q4axis(entity->rot);
-            _selected_angle = q4angle(entity->rot);
-            _selected_rot = entity->rot;
+            _selected_euler = v3euler(selected_transform.rot);
+            _selected_axis = q4axis(selected_transform.rot);
+            _selected_angle = q4angle(selected_transform.rot);
+            _selected_rot = selected_transform.rot;
           }
         }
         igEndCombo();
@@ -849,11 +855,12 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
       igPopItemWidth();
 
       igText("Position:");
-      vec3 fake_pos = entity->pos;
+      vec3 fake_pos = selected_transform.pos;
       if (igDragFloat3("##ety_position"
       , fake_pos.f, 0.1f, -99999.f, 99999.f, "%.2f", 0)
       ) {
-        entity_set_position(entity, fake_pos);
+        (_transform_local ? entity_set_local_position : entity_set_position)
+          (entity, fake_pos);
       }
 
       igText("Rotation:");
@@ -862,7 +869,9 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
         if (igDragFloat3("##ety_rot_euler"
         , euler.f, 0.01f, -TAU, TAU, "%.2f", ImGuiSliderFlags_WrapAround)
         ) {
-          entity_set_rotation(entity, q4euler(euler));
+          (_transform_local ? entity_set_local_rotation : entity_set_rotation)
+            (entity, q4euler(euler));
+
           _selected_euler = euler;
         }
       }
@@ -872,14 +881,18 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
         if (igDragFloat3("##ety_rot_axis"
         , axis.f, 0.005f, -1.f, 1.f, "%.2f", ImGuiSliderFlags_WrapAround)
         ) {
-          entity_set_rotation_a(entity, v3norm(axis), angle);
+          (_transform_local ? entity_set_local_rotation_a : entity_set_rotation_a)
+            (entity, v3norm(axis), angle);
+
           _selected_axis = axis;
         }
 
         if (igDragFloat("##ety_rot_angle"
         , &angle, 0.005f, 0, TAU, "%.2f", ImGuiSliderFlags_WrapAround)
         ) {
-          entity_set_rotation_a(entity, v3norm(axis), angle);
+          (_transform_local ? entity_set_local_rotation_a : entity_set_rotation_a)
+            (entity, v3norm(axis), angle);
+
           _selected_angle = angle;
         }
       }
@@ -892,15 +905,19 @@ void _editor_panel_entity_transform(Game game, Entity entity) {
           for (int i = 1; i < q4floats; ++i)
              if (rotation.f[i] != entity->rot.f[i]) changed = i;
           _normalize_floats_fixed(rotation.f, 4, changed);
-          entity_set_rotation(entity, rotation);
+
+          (_transform_local ? entity_set_local_rotation : entity_set_rotation)
+            (entity, rotation);
         }
       }
 
       igText("Scale (uniform):");
-      float scale = entity->scale;
+      float scale = selected_transform.scale;
       if (igDragFloat("##ety_scale"
       , &scale, 0.1f, 0.01f, 9999.0f, "%.2f", ImGuiSliderFlags_Logarithmic)) {
-        entity_set_scale(entity, scale);
+
+        (_transform_local ? entity_set_local_scale : entity_set_scale)
+          (entity, scale);
       }
 
       igEndChild();

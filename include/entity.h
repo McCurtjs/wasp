@@ -136,6 +136,7 @@ typedef struct entity_t {
 }* Entity;
 
 slotkey_t entity_add(const entity_desc_t* entity);
+slotkey_t entity_add_local(const entity_desc_t* entity);
 slotkey_t entity_clone(const Entity); // TODO
 void      entity_remove(slotkey_t entity_id);
 index_t   entity_count(void);
