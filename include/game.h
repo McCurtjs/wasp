@@ -72,26 +72,27 @@ typedef struct _opaque_Game_t {
   CUSTOM_GAME_TYPE* CUSTOM_GAME_VAR;
 
   // Window properties
-  vec2i         CONST window;
-  vec2i               resolution;
-  String        CONST title;
+  vec2i           CONST window;
+  vec2i                 resolution;
+  String          CONST title;
 
-  index_t       CONST scene;      // index of current scene
-  float         CONST scene_time; // time since start of current scene
-  float         CONST frame_time; // delta time between current and prev frames
+  index_t         CONST scene;      // index of current scene
+  index_t         CONST frame;      // current frame
+  float           CONST scene_time; // time since start of current scene
+  float           CONST frame_time; // delta time between current and prev frames
 
   // systems
-  Graphics      CONST graphics;
-  ParticleSystem CONST particle_system;
+  Graphics        CONST graphics;
+  ParticleSystem  CONST particle_system;
 
   // game setup
-  input_t             input;
-  span_scene_t        scenes;
+  input_t               input;
+  span_scene_t          scenes;
 
   // reactive properties
-  camera_t            camera;
-  index_t             next_scene;
-  bool                should_exit;
+  camera_t              camera;
+  index_t               next_scene;
+  bool                  should_exit;
 
   // settable events
   event_resize_window_fn_t on_window_resize;

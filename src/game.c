@@ -204,6 +204,7 @@ Game game_new(String title, vec2i window_size) {
       .resolution = window_size,
       .title = title,
       .scene = 0,
+      .frame = 0,
       .scene_time = 0,
       .graphics = gfx_new(),
       .particle_system = ps_new(),
@@ -365,6 +366,7 @@ void game_update(Game _game, float dt) {
   else {
     game->pub.frame_time = dt;
     game->pub.scene_time += dt;
+    game->pub.frame += 1;
   }
 
   // Update "input" struct with active per-frame values
@@ -482,18 +484,22 @@ slotkey_t entity_add(const entity_desc_t* proto) {
     .parent_id = SK_NULL,
     .child_id = SK_NULL,
     .sibling_id = SK_NULL,
-    .user_id = SK_NULL,
+    .user_id = proto->user_id,
     .name = name,
     .create_time = game->pub.scene_time,
+    .create_frame = game->pub.frame,
     .rot = rotation,
     .pos = proto->pos,
     .scale = scale,
+    .rot_local = rotation,
+    .pos_local = proto->pos,
+    .scale_local = scale,
     .renderer = proto->renderer,
     .render_id = SK_NULL,
     .model = proto->model,
     .material = proto->material,
     .material_index = proto->material_index,
-    .tint = b4white,
+    .tint = proto->tint.w ? proto->tint : b4white,
     .is_hidden = proto->is_hidden,
     .is_static = proto->is_static,
     .behavior = proto->behavior,
@@ -504,6 +510,31 @@ slotkey_t entity_add(const entity_desc_t* proto) {
 
   entity->name = proto->name.begin ? str_copy(proto->name) : str_empty;
   entity->id = key;
+
+  // Manage object hierarchy
+  if (proto->parent_id.hash) {
+    Entity parent = entity_ref(proto->parent_id);
+    assert(parent);
+    entity->parent_id = proto->parent_id;
+
+    // Wire up hierarchy as applicable (only parent is explicitly provided)
+    Entity sibling;
+    if (parent->child_id.hash && (sibling = entity_ref(parent->child_id))) {
+      entity->sibling_id = sibling->sibling_id;
+      sibling->sibling_id = entity->id;
+    }
+    else {
+      entity->sibling_id = entity->id;
+      parent->child_id = entity->id;
+    }
+
+    // Update local transform to be relative to parent's global transform
+    vec3 relative_offset = v3sub(entity->pos, parent->pos);
+    quat parent_inverse_rotation = q4inv(parent->rot);
+    entity->pos_local = v3rotate(relative_offset, parent_inverse_rotation);
+    entity->rot_local = q4mul(entity->rot, parent_inverse_rotation);
+    entity->scale_local = entity->scale / parent->scale;
+  }
 
   // Register new entity's behavior function if it has one
   if (entity->behavior) {
@@ -676,70 +707,153 @@ void entity_set_material_index(Entity entity, index_t index) {
   assert(index >= 0);
   assert(entity->material);
   assert(index < entity->material->layers);
+  if (entity->material_index == index) return;
   entity->material_index = index;
   _entity_set_dirty(entity);
 }
 
 void entity_set_tint(Entity entity, color4b tint) {
   assert(entity);
+  if (entity->tint.value == tint.value) return;
   entity->tint = tint;
   _entity_set_dirty(entity);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static void _entity_transform_propagate(Entity entity) {
+  if (!entity->child_id.hash) return;
+
+  slotkey_t child_id = entity->child_id;
+  loop {
+    Entity child = entity_ref(child_id);
+    assert(child);
+
+    child->pos = v3add(entity->pos, v3rotate(child->pos_local, entity->rot));
+    child->rot = q4mul(entity->rot, child->rot_local);
+    child->scale = entity->scale * child->scale_local;
+    _entity_set_dirty(child);
+
+    _entity_transform_propagate(child);
+    child_id = child->sibling_id;
+    until(child_id.hash == entity->child_id.hash);
+  }
+}
+
 void entity_set_position(Entity entity, vec3 new_pos) {
   assert(entity);
+  if (v3eq(entity->pos, new_pos)) return;
   entity->pos = new_pos;
   _entity_set_dirty(entity);
+
+  if (!entity->parent_id.hash) {
+    entity->pos_local = entity->pos;
+    //entity->transform_local = entity->transform;
+  }
+  else {
+    Entity parent = entity_ref(entity->parent_id);
+    assert(parent);
+    vec3 relative_offset = v3sub(new_pos, parent->pos);
+    entity->pos_local = v3rotate(relative_offset, q4inv(parent->rot));
+  }
+
+  _entity_transform_propagate(entity);
 }
 
 void entity_set_rotation(Entity entity, quat new_rotation) {
   assert(entity);
+  if (q4eq(entity->rot, new_rotation)) return;
   entity->rot = new_rotation;
   _entity_set_dirty(entity);
+
+  if (!entity->parent_id.hash) {
+    entity->rot_local = entity->rot;
+    //entity->transform_local = entity->transform;
+  }
+  else {
+    Entity parent = entity_ref(entity->parent_id);
+    assert(parent);
+    entity->rot_local = q4mul(new_rotation, q4inv(parent->rot));
+  }
+
+  _entity_transform_propagate(entity);
 }
 
 void entity_set_rotation_a(Entity entity, vec3 axis, float angle) {
-  assert(entity);
-  entity->rot = q4axang(axis, angle);
-  _entity_set_dirty(entity);
+  entity_set_rotation(entity, q4axang(axis, angle));
 }
 
 void entity_set_scale(Entity entity, float new_scale) {
   assert(entity);
+  if (entity->scale == new_scale) return;
   entity->scale = new_scale;
   _entity_set_dirty(entity);
+
+  if (!entity->parent_id.hash) {
+    entity->scale_local = entity->scale;
+  }
+  else {
+    Entity parent = entity_ref(entity->parent_id);
+    assert(parent);
+    entity->scale_local = entity->scale / parent->scale;
+  }
+
+  _entity_transform_propagate(entity);
 }
 
 void entity_teleport(Entity entity, vec3 new_pos, quat new_rotation) {
   assert(entity);
+  if (v3eq(entity->pos, new_pos) && q4eq(entity->rot, new_rotation)) return;
   entity->pos = new_pos;
   entity->rot = new_rotation;
   _entity_set_dirty(entity);
+
+  if (!entity->parent_id.hash) {
+    entity->transform_local = entity->transform;
+  }
+  else {
+    Entity parent = entity_ref(entity->parent_id);
+    assert(parent);
+    vec3 relative_offset = v3sub(new_pos, parent->pos);
+    entity->pos_local = v3rotate(relative_offset, q4inv(parent->rot));
+    entity->rot_local = q4mul(new_rotation, q4inv(parent->rot));
+  }
+
+  _entity_transform_propagate(entity);
 }
 
 void entity_teleport_a(Entity entity, vec3 new_pos, vec3 axis, float angle) {
-  assert(entity);
-  entity->pos = new_pos;
-  entity->rot = q4axang(axis, angle);
-  _entity_set_dirty(entity);
+  entity_teleport(entity, new_pos, q4axang(axis, angle));
 }
 
 void entity_translate(Entity entity, vec3 dir) {
-  assert(entity);
-  entity->pos = v3add(entity->pos, dir);
-  _entity_set_dirty(entity);
+  entity_set_position(entity, v3add(entity->pos, dir));
 }
 
 void entity_rotate(Entity entity, quat rotation) {
-  assert(entity);
-  entity->rot = q4norm(q4mul(entity->rot, rotation));
-  _entity_set_dirty(entity);
+  entity_set_rotation(entity, q4norm(q4mul(entity->rot, rotation)));
 }
 
 void entity_rotate_a(Entity entity, vec3 axis, float angle) {
+  entity_set_rotation(entity, q4norm(q4mul(entity->rot, q4axang(axis, angle))));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void entity_set_local_position(Entity entity, vec3 new_pos) {
   assert(entity);
-  entity->rot = q4norm(q4mul(entity->rot, q4axang(axis, angle)));
+  if (v3eq(entity->pos_local, new_pos)) return;
+  entity->pos_local = new_pos;
   _entity_set_dirty(entity);
+
+  if (!entity->parent_id.hash) {
+    entity->pos = entity->pos_local;
+  }
+  else {
+    Entity parent = entity_ref(entity->parent_id);
+    assert(parent);
+    entity->pos = v3add(parent->pos, v3rotate(entity->pos_local, parent->rot));
+  }
+
+  _entity_transform_propagate(entity);
 }

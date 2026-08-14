@@ -91,6 +91,7 @@ static keybind_t input_map[] = {
   { .name = IN_LEVEL_1, .key = '1' },
   { .name = IN_LEVEL_2, .key = '2' },
   { .name = IN_LEVEL_3, .key = '3' },
+  { .name = IN_LEVEL_4, .key = '4' },
   { .name = IN_TOGGLE_SHADER, .key = 'm' },
   { .name = IN_TOGGLE_GRID, .key = 'g' },
   { .name = IN_TOGGLE_LOCK, .key = SDLK_ESCAPE },
@@ -110,6 +111,7 @@ static scene_load_fn_t demo_scenes[] =
 { scene_load_gears
 , scene_load_wizard
 , scene_load_monument
+, scene_load_buddies
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -263,6 +265,7 @@ bool wasp_load(Game game) {
   //////////////////////////////////////////////////////////////////////////////
 
   demo.models.gear = model_new_load_obj(S("./res/models/gear.obj"));
+  demo.models.card = model_new_load_obj(S("./res/models/card.obj"));
   demo.models.color_cube = model_new_primitive(MODEL_CUBE_COLOR);
   demo.models.box = model_new_primitive(MODEL_CUBE);
   demo.models.frame = model_new_primitive(MODEL_FRAME);

@@ -273,6 +273,7 @@ ImGuiTooltipFlags tooltip_flags
 
 static bool           _show_ui = false;
 static bool           _panel_open_information = true;
+static bool           _transform_local = false;
 static int            _rotation_format = 0;
 static object_mode_t  _object_mode = OM_ENTITIES;
 static editor_mode_t  _edit_mode = EM_SELECT;
@@ -289,6 +290,7 @@ void _editor_panel_info_scenes(Game game) {
   { "1 - Editor"
   , "2 - Magicks"
   , "3 - Flight"
+  , "4 - Buddies"
   };
 
   _panel_open_information = igBegin("Information", NULL, flags_information);
@@ -352,6 +354,16 @@ void _editor_panel_info_tools(Game game) {
     }
     if (igIsItemHovered(tooltip_flags)) igSetTooltip("Create mode");
     if (_edit_mode == EM_CREATE) igPopStyleColor(1);
+
+    igSameLine(0, 5);
+
+    bool push_color = _transform_local;
+    if (push_color) igPushStyleColor_Vec4(ImGuiCol_Button, v4imbtnselcolor);
+    if (igButton("L", v2imbtnsize)) {
+      _transform_local ^= 1;
+    }
+    if (igIsItemHovered(tooltip_flags)) igSetTooltip("Local coordinates toggle");
+    if (push_color) igPopStyleColor(1);
 
     igEndChild();
 
@@ -551,6 +563,45 @@ ParticleEmitter _editor_selectable_emitters(
   return ret;
 }
 
+void _editor_panel_info_entity_with_children(
+  Game game, slotkey_t id, Entity entity, index_t level
+) {
+  // Insert single entity into list
+  bool is_selected = entity->id.hash == _selected_entity.hash;
+  String label = str_format("{}##{}", entity->name, sk_unique(id));
+  String tabbed = str_prepend(label, level * 2, ' ');
+
+  if (igSelectable_Bool(tabbed->begin, is_selected, 0, v2imzero)) {
+    _editor_set_entity(game, entity->id);
+  }
+
+  str_delete(&label);
+  str_delete(&tabbed);
+
+  // Show emitters for the elected entity
+  if (is_selected) {
+    ParticleEmitter emitter = _editor_selectable_emitters(
+      game, "- Emitter: {0} {1}##{1}", _selected_emitter, _selected_entity
+    );
+
+    if (emitter) {
+      _selected_emitter = emitter->id;
+    }
+  }
+
+  // Add child entities following the parent
+  slotkey_t child_id = entity->child_id;
+  if (!child_id.hash) return;
+
+  loop {
+    Entity child = entity_ref(child_id);
+    until(!child);
+    _editor_panel_info_entity_with_children(game, child_id, child, level + 1);
+    child_id = child->sibling_id;
+    until(child_id.hash == entity->child_id.hash);
+  }
+}
+
 void _editor_panel_info_entities(Game game) {
   entity_t* entity = entity_ref(_selected_entity);
 
@@ -561,23 +612,10 @@ void _editor_panel_info_entities(Game game) {
       _selected_entity = SK_NULL;
     }
 
-    for (slotkey_t id = SK_NULL; entity = entity_next(&id), entity;) {
-      bool is_selected = entity->id.hash == _selected_entity.hash;
-      String label = str_format("{}##{}", entity->name, sk_unique(id));
-      if (igSelectable_Bool(label->begin, is_selected, 0, v2imzero)) {
-        _editor_set_entity(game, entity->id);
-      }
-      str_delete(&label);
-
-      if (!is_selected) continue;
-
-      ParticleEmitter emitter = _editor_selectable_emitters(
-        game, "- Emitter: {0} {1}##{1}", _selected_emitter, _selected_entity
-      );
-
-      if (emitter) {
-        _selected_emitter = emitter->id;
-      }
+    slotkey_t id = SK_NULL;
+    while ( (entity = entity_next(&id)) ) {
+      if (entity->parent_id.hash) continue;
+      _editor_panel_info_entity_with_children(game, id, entity, 0);
     }
 
     igEndListBox();
@@ -1271,16 +1309,10 @@ void behavior_grid_toggle(Game game, entity_t* e, float dt) {
     game->should_exit = true;
   }
 
-  if (input_triggered(IN_LEVEL_1)) {
-    game->next_scene = 0;
-  }
-
-  if (input_triggered(IN_LEVEL_2)) {
-    game->next_scene = 1;
-  }
-
-  if (input_triggered(IN_LEVEL_3)) {
-    game->next_scene = 2;
+  for (int i = IN_LEVEL_1; i < LEVEL_COUNT; ++i) {
+    if (input_triggered(i)) {
+      game->next_scene = i - IN_LEVEL_1;
+    }
   }
 
   if (game->input.touch.count == 3 && game->input.touch.third->released) {

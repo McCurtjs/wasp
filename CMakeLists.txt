@@ -167,9 +167,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
       src/native/main.c
       src/native/ui.h
       demo/demo.c
+      demo/scene_buddies.c
       demo/scene_editor.c
-      demo/scene_wizard.c
       demo/scene_monument.c
+      demo/scene_wizard.c
       demo/demo.h
       lib/cimgui/cimgui.h
     )

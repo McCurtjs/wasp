@@ -54,6 +54,7 @@ typedef struct demo_models_t {
   Model player;
   Model level_test;
   Model level_1;
+  Model card;
 } demo_models_t;
 
 typedef struct demo_materials_t {
@@ -112,12 +113,13 @@ extern renderer_t* renderer_basic;
 ////////////////////////////////////////////////////////////////////////////////
 
 enum demo_key_t {
-  IN_CLOSE,
-
   IN_LEVEL_1,
   IN_LEVEL_2,
   IN_LEVEL_3,
+  IN_LEVEL_4,
   LEVEL_COUNT,
+
+  IN_CLOSE,
 
   IN_JUMP,
   IN_LEFT,
@@ -153,6 +155,7 @@ enum demo_key_t {
 scene_unload_fn_t scene_load_gears(Game game);
 scene_unload_fn_t scene_load_wizard(Game game);
 scene_unload_fn_t scene_load_monument(Game game);
+scene_unload_fn_t scene_load_buddies(Game game);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Specialized event handlers

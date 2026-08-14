@@ -46,9 +46,9 @@ typedef void (*entity_create_fn_t)(Game game, entity_t* e);
 typedef void (*entity_delete_fn_t)(Game game, entity_t* e);
 
 typedef struct transform_t {
+  quat  rot;
   vec3  pos;
   float scale;
-  quat  rot;
 } transform_t;
 
 typedef struct entity_desc_t {
@@ -64,9 +64,9 @@ typedef struct entity_desc_t {
   union {
     transform_t       transform;
     struct {
+      quat            rot;
       vec3            pos;
       float           scale;
-      quat            rot;
     };
   };
 
@@ -91,14 +91,23 @@ typedef struct entity_t {
   slotkey_t                 user_id;
   String                    name;
   float                     create_time;
+  index_t                   create_frame;
 
-  // Transform
+  // Transform data
   union {
-    transform_t       CONST transform;
+    struct {
+      transform_t     CONST transform;
+      transform_t     CONST transform_local;
+    };
+
     struct {
       quat            CONST rot;
       vec3            CONST pos;
       float           CONST scale;
+
+      quat            CONST rot_local;
+      vec3            CONST pos_local;
+      float           CONST scale_local;
     };
   };
 
@@ -117,6 +126,7 @@ typedef struct entity_t {
   bool                CONST is_static;
   bool                CONST is_dirty_renderer;
   bool                CONST is_dirty_static;
+  bool                CONST is_dirty_transform;
 
   // Actions and event callbacks
   entity_update_fn_t        behavior;
@@ -156,5 +166,15 @@ void      entity_teleport_a(Entity, vec3 pos, vec3 axis, float angle);
 void      entity_translate(Entity, vec3 dir);
 void      entity_rotate(Entity, quat rotation);
 void      entity_rotate_a(Entity, vec3 axis, float angle);
+
+void      entity_set_local_position(Entity, vec3 new_pos);
+void      entity_set_local_rotation(Entity, quat new_rot);
+void      entity_set_local_rotation_a(Entity, vec3 axis, float angle);
+void      entity_set_local_scale(Entity, float uniform_scale);
+void      entity_teleport_local(Entity, vec3 pos, quat rotation);
+void      entity_teleport_local_a(Entity, vec3 pos, vec3 axis, float angle);
+void      entity_translate_local(Entity, vec3 dir);
+void      entity_rotate_local(Entity, quat rotation);
+void      entity_rotate_local_a(Entity, vec3 axis, float angle);
 
 #endif
