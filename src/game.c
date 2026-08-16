@@ -614,6 +614,54 @@ entity_t* entity_ref(slotkey_t id) {
 // Setters for entity properties
 ////////////////////////////////////////////////////////////////////////////////
 
+void entity_set_parent(Entity entity, Entity new_parent) {
+  assert(entity);
+  assert(new_parent);
+  if (entity->parent_id.hash == new_parent->id.hash) return;
+
+  vec3 relative_offset = v3sub(entity->pos, new_parent->pos);
+  quat parent_inv_rot = q4inv(new_parent->rot);
+  entity->pos_local = v3rotate(relative_offset, parent_inv_rot);
+  entity->rot_local = q4mul(entity->rot, parent_inv_rot);
+  entity->scale_local = entity->scale / new_parent->scale;
+
+  if (new_parent->child_id.hash) {
+    Entity new_sibling = entity_ref(new_parent->child_id);
+    assert(new_sibling);
+    entity->sibling_id = new_sibling->id;
+    new_sibling->sibling_id = entity->id;
+  }
+  else {
+    new_parent->child_id = entity->id;
+    entity->sibling_id = entity->id;
+  }
+}
+
+void entity_disown(Entity entity) {
+  assert(entity);
+  if (!entity->parent_id.hash) return;
+  Entity parent = entity_ref(entity->parent_id);
+  assert(parent);
+
+  if (entity->sibling_id.hash == entity->id.hash) {
+    assert(parent->child_id.hash == entity->id.hash);
+    entity->sibling_id = SK_NULL;
+    parent->child_id = SK_NULL;
+  }
+  else {
+    Entity sibling = entity;
+    loop {
+      sibling = entity_ref(sibling->sibling_id);
+      until(sibling->sibling_id.hash == entity->id.hash);
+    }
+    sibling->sibling_id = entity->sibling_id;
+    if (parent->child_id.hash == entity->id.hash) {
+      parent->child_id = sibling->id;
+    }
+  }
+  entity->transform_local = entity->transform;
+}
+
 void entity_set_behavior(Entity entity, entity_update_fn_t behavior) {
   assert(entity);
   if (entity->behavior == behavior) return;

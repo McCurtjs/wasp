@@ -92,7 +92,7 @@ static vec2i pos2key(vec3 pos) {
   return v2iv(v2add(v32xz(pos), v2f(0.5f, 0.5f)));
 }
 
-static Entity pos2ety(vec3 pos) {
+static Entity pos2tile_entity(vec3 pos) {
   vec2i ipos = pos2key(pos);
   slotkey_t tile_id = map_vsk_get_or_default(tile_map, ipos, SK_NULL);
   tile_t* tile = smap_tile_ref(tiles, tile_id);
@@ -165,6 +165,22 @@ void _behavior_tile(Game game, Entity e, float dt) {
     if (input_triggered(IN_CLICK)) {
       tile->color = b4black;
       tile->open = false;
+
+      if (selected_card.hash) {
+        Entity card = entity_ref(selected_card);
+
+        vec2i key = pos2key(e->pos);
+        vec2i bl = i2add(key, v2i(0, 1));
+        //vec2i br = i2add(key, v2i(1, 0));
+
+        slotkey_t left = map_vsk_get_or_default(tile_map, bl, SK_NULL);
+        //slotkey_t right = map_vsk_get_or_default(tile_map, br, SK_NULL);
+
+        if (!left.hash) {
+          v3f((float)bl.x, (float)bl.y, 0);
+          selected_card = SK_NULL;
+        }
+      }
     }
   }
   else {
@@ -243,6 +259,7 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
       target_pos.y = sinf(2.f * game->scene_time + 4.f * slot_pos) * 0.02f;
       target_pos.y -= 0.2f * (slot_pos * slot_pos);
 
+      // adjust the hovered card to appear above the others
       if (mouse_y < -0.55f - (0.2f * (slot_pos * slot_pos))) {
         if (mouse_x > slot_pos - spacing / 2.f
         &&  mouse_x <= slot_pos + spacing / 2.f
@@ -259,11 +276,13 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
         }
       }
 
+      // Mark a card as selected when clicked
       if (card->id.hash == selected_card.hash) {
         target_pos = v3f(fan_width / 2.3f, 0.5f, 0.f);
       }
 
-      target_pos = v3mid(card->pos_local, target_pos);
+
+      target_pos = v3lerp(card->pos_local, target_pos, 30.f * dt);
       entity_set_local_position(card, target_pos);
       slot_pos += spacing;
     }
@@ -371,7 +390,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   }
 
   // Put down some units
-  Entity middle_tile = pos2ety(v3origin);
+  Entity middle_tile = pos2tile_entity(v3origin);
   entity_add(&(entity_desc_t) {
     .name = S("Unit"),
     .parent_id = middle_tile ? middle_tile->id : SK_NULL,
