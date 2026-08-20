@@ -110,4 +110,7 @@ Game game_get_local(void);
 void game_update(Game game, float dt);
 void game_render(Game game);
 
+void* frame_alloc(index_t bytes);
+void* frame_alloc_zeroed(index_t bytes);
+
 #endif

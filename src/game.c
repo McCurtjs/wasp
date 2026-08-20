@@ -24,12 +24,14 @@
 
 #define MCLIB_INTERNAL_IMPL
 #include "game.h"
+#undef MCLIB_INTERNAL_IMPL
 
 #include "quat.h"
 #include "light.h"
 #include "graphics.h"
 #include "particles.h"
 #include "wasp.h"
+#include "arena.h"
 
 #define con_type struct entity_t
 #define con_prefix entity
@@ -82,6 +84,9 @@ typedef struct Game_Internal {
   Array_id entity_updates;  // entities that have transforms to update
   Array_id entity_removals; // ids of entities to remove at end of frame
 
+  // provides storage for per-frame allocations that don't need to be freed
+  Arena frame_memory_arena;
+
 } Game_Internal;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -122,7 +127,7 @@ static void _game_scene_close(Game_Internal* game) {
     }
   }
 
-  //smap_entity_clear(game->entities);
+  // smap_entity_clear(game->entities);
   smap_entity_free(game->entities);
   light_clear();
   arr_bk_clear(game->entity_actors);
@@ -134,6 +139,8 @@ static void _game_scene_close(Game_Internal* game) {
 
   // Clear out emitters and instances from particle system
   ps_reset(game->pub.particle_system);
+
+  arena_clear(game->frame_memory_arena);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -155,6 +162,9 @@ static void _game_scene_switch(Game_Internal* game) {
   }
 
   _game_scene_close(game);
+
+  // do this after closing the scene in case any allocated memory is referenced
+  arena_clear(game->frame_memory_arena);
 
   // Reset camera to the default
   game->pub.camera.up = v3up;
@@ -233,6 +243,7 @@ Game game_new(String title, vec2i window_size) {
     .entity_render_updates = arr_rk_new(),
     .entity_updates = arr_id_new(),
     .entity_removals = arr_id_new(),
+    .frame_memory_arena = arena_new(),
   };
 
   Game p_ret = (Game)ret;
@@ -266,6 +277,7 @@ void game_delete(Game* _game) {
   arr_bk_delete(&game->entity_actors);
   arr_id_delete(&game->entity_removals);
   arr_id_delete(&game->entity_updates);
+  arena_delete(&game->frame_memory_arena);
   if (_game_instance_primary == *_game) _game_instance_primary = NULL;
   if (_game_instance_local == *_game) _game_instance_local = NULL;
   free(game);
@@ -410,6 +422,9 @@ void game_update(Game _game, float dt) {
 
   // Reset button triggers (only one frame on trigger/release)
   input_reset(&game->pub.input);
+
+  // Reset the memory arena for the next frame
+  arena_clear(game->frame_memory_arena);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -448,6 +463,18 @@ vec2i game_get_window_size(void) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+
+void* frame_alloc(index_t bytes) {
+  Game_Internal* game = game_get_local_internal();
+  return arena_alloc(game->frame_memory_arena, bytes);
+}
+
+void* frame_alloc_zeroed(index_t bytes) {
+  Game_Internal* game = game_get_local_internal();
+  return arena_alloc_zeroed(game->frame_memory_arena, bytes);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Entity management functions
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -467,6 +494,7 @@ static slotkey_t _entity_add(const entity_desc_t* proto, bool local_transform) {
   else rotation = proto->rot;
 
   float scale = proto->scale ? proto->scale : 1.0f;
+  //vec4b tint = proto->use_tint ? proto->tint : b4white;
 
   // Get the name of the new object from the prototype (multiple options)
   assert(!proto->name_str || proto->name.size == 0);
@@ -560,8 +588,8 @@ static slotkey_t _entity_add(const entity_desc_t* proto, bool local_transform) {
   if (entity->renderer) {
     renderer_entity_register(entity->renderer, entity);
 
-    entity_set_tint(entity, proto->tint);
-    entity_set_material_index(entity, proto->material_index);
+    //entity_set_tint(entity, entity->tint);
+    //entity_set_material_index(entity, proto->material_index);
   }
 
   // Run on-create callback
