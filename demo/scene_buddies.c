@@ -216,7 +216,10 @@ void _behavior_unit(Game game, Entity e, float dt) {
 
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 static slotkey_t _cards_backlight = { 0 };
+
 void _behavior_fan_ui(Game game, Entity e, float dt) {
   UNUSED(dt);
 
@@ -237,16 +240,18 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
   }
 
   // Position the cards within the hand
-  if (cards->size > 0) {
-    float fan_width = i2aspect(game->window);
+  if (cards->size) {
+    index_t card_count = cards->size - (selected_card.hash ? 1 : 0);
+    float fan_scale = 0.8f;
+    float fan_width = i2aspect(game->window) * fan_scale;
     float spacing = 0;
-    if (cards->size > 1) {
+    if (card_count > 1) {
       float max_spacing = 0.25f;
-      spacing = MIN(max_spacing, fan_width / ((float)cards->size - 1.f));
+      spacing = MIN(max_spacing, fan_width / ((float)card_count - 1.f));
     }
-    float slot_pos = -(spacing / 2.f * ((float)cards->size - 1));
+    float slot_pos = -(spacing / 2.f * ((float)card_count - 1));
 
-    float mouse_x = game->input.mouse.pos.x * fan_width / 2.f;
+    float mouse_x = game->input.mouse.pos.x / fan_scale * fan_width / 2.f;
     float mouse_y = game->input.mouse.pos.y;
 
     slotkey_t hovered = SK_NULL;
@@ -259,32 +264,39 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
       target_pos.y = sinf(2.f * game->scene_time + 4.f * slot_pos) * 0.02f;
       target_pos.y -= 0.2f * (slot_pos * slot_pos);
 
-      // adjust the hovered card to appear above the others
-      if (mouse_y < -0.55f - (0.2f * (slot_pos * slot_pos))) {
-        if (mouse_x > slot_pos - spacing / 2.f
-        &&  mouse_x <= slot_pos + spacing / 2.f
-        ) {
-          target_pos.y = 0.12f;
-          target_pos.z = 0.03f;
-          hovered = card->id;
-        }
-        else {
-          target_pos.x -= 0.04f * copysignf
-          ( logf((float)fabs(mouse_x - slot_pos))
-          , mouse_x - slot_pos
-          );
-        }
-      }
 
       // Mark a card as selected when clicked
       if (card->id.hash == selected_card.hash) {
-        target_pos = v3f(fan_width / 2.3f, 0.5f, 0.f);
+        target_pos = v3f(fan_width / fan_scale / 2.3f, 0.5f, 0.f);
+      }
+
+      // adjust the hovered card to appear above the others
+      else {
+        if (mouse_x < fan_width / 2.f + spacing / 2.f
+        &&  mouse_x > -fan_width / 2.f - spacing / 2.f
+        &&  mouse_y < -0.55f - (0.2f * (mouse_x * mouse_x))
+        ) {
+          if (mouse_x > slot_pos - spacing / 2.f
+          &&  mouse_x <= slot_pos + spacing / 2.f
+          ) {
+            target_pos.y = 0.12f;
+            target_pos.z = 0.03f;
+            hovered = card->id;
+          }
+          else {
+            target_pos.x -= 0.04f * i2aspect(game->window) * copysignf
+            ( logf((float)fabs(mouse_x - slot_pos))
+            , mouse_x - slot_pos
+            );
+          }
+        }
+
+        slot_pos += spacing;
       }
 
 
       target_pos = v3lerp(card->pos_local, target_pos, 30.f * dt);
       entity_set_local_position(card, target_pos);
-      slot_pos += spacing;
     }
 
     if (hovered.hash && input_triggered(IN_CLICK)) {
@@ -292,6 +304,8 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
     }
   }
 }
+
+////////////////////////////////////////////////////////////////////////////////
 
 void _unload_buddies(Game game) {
   UNUSED(game);
@@ -301,6 +315,8 @@ void _unload_buddies(Game game) {
   map_vsk_delete(&unit_map);
   arr_sk_delete(&cards);
 }
+
+////////////////////////////////////////////////////////////////////////////////
 
 scene_unload_fn_t scene_load_buddies(Game game) {
   demo_t* demo = game->demo;
@@ -412,11 +428,9 @@ scene_unload_fn_t scene_load_buddies(Game game) {
 
   card_fan_id = entity_add(&(entity_desc_t) {
     .name = S("card_fan"),
-    .model = demo->models.gizmo,
     .pos = fan_origin,
     .rot = fan_orientation,
     .scale = 0.6f,
-    .onrender = render_debug,
     .behavior = _behavior_fan_ui,
   });
 
