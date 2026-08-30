@@ -100,6 +100,7 @@ static keybind_t input_map[] = {
   { .name = IN_DECREASE, .key = SDLK_DOWN },
   { .name = IN_INCREASE_FAST, .key = SDLK_PAGEUP },
   { .name = IN_DECREASE_FAST, .key = SDLK_PAGEDOWN },
+  { .name = IN_DESELECT, .key = SDLK_ESCAPE },
   { .name = IN_JUMP, .type = BT_TOUCH, 
     .touch = &(touch_button_t) { .pos = svNzero, .radius = 0.1f}
   },

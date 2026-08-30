@@ -120,6 +120,7 @@ enum demo_key_t {
   LEVEL_COUNT,
 
   IN_CLOSE,
+  IN_DESELECT,
 
   IN_JUMP,
   IN_LEFT,

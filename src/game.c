@@ -652,11 +652,12 @@ void entity_set_parent(Entity entity, Entity new_parent) {
   entity->pos_local = v3rotate(relative_offset, parent_inv_rot);
   entity->rot_local = q4mul(entity->rot, parent_inv_rot);
   entity->scale_local = entity->scale / new_parent->scale;
+  entity->parent_id = new_parent->id;
 
   if (new_parent->child_id.hash) {
     Entity new_sibling = entity_ref(new_parent->child_id);
     assert(new_sibling);
-    entity->sibling_id = new_sibling->id;
+    entity->sibling_id = new_sibling->sibling_id;
     new_sibling->sibling_id = entity->id;
   }
   else {
@@ -673,7 +674,6 @@ void entity_disown(Entity entity) {
 
   if (entity->sibling_id.hash == entity->id.hash) {
     assert(parent->child_id.hash == entity->id.hash);
-    entity->sibling_id = SK_NULL;
     parent->child_id = SK_NULL;
   }
   else {
@@ -688,6 +688,8 @@ void entity_disown(Entity entity) {
     }
   }
   entity->transform_local = entity->transform;
+  entity->parent_id = SK_NULL;
+  entity->sibling_id = SK_NULL;
 }
 
 void entity_set_behavior(Entity entity, entity_update_fn_t behavior) {
