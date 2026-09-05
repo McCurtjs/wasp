@@ -505,6 +505,32 @@ void _behavior_unit(Game game, Entity e, float dt) {
 
 static slotkey_t _cards_backlight = { 0 };
 
+void _behavior_fan_spawn(Game game, Entity e, float dt) {
+  UNUSED(game);
+  UNUSED(dt);
+
+  if (tiles_settled < tiles->size) return;
+
+  _add_card_to_hand(game, 0);
+  _add_card_to_hand(game, 1);
+  _add_card_to_hand(game, 2);
+  _add_card_to_hand(game, 3);
+  _add_card_to_hand(game, 4);
+  _add_card_to_hand(game, 5);
+  _add_card_to_hand(game, 6);
+  _add_card_to_hand(game, 7);
+  _add_card_to_hand(game, 8);
+  _add_card_to_hand(game, 9);
+  _add_card_to_hand(game, 10);
+  _add_card_to_hand(game, 11);
+  _add_card_to_hand(game, 12);
+  _add_card_to_hand(game, 13);
+  _add_card_to_hand(game, 14);
+  _add_card_to_hand(game, 15);
+
+  entity_remove(e->id);
+}
+
 void _behavior_fan_ui(Game game, Entity e, float dt) {
 
   // Center the card fan at the bottom of the screen in front of the camera
@@ -686,30 +712,18 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   );
   quat fan_orientation = q4look(v3neg(game->camera.front), game->camera.up);
 
+  entity_add(&(entity_desc_t) {
+    .name = S("card_spawner"),
+    .behavior = _behavior_fan_spawn,
+  });
+
   _card_fan_id = entity_add(&(entity_desc_t) {
     .name = S("card_fan"),
     .pos = fan_origin,
     .rot = fan_orientation,
-    .scale = 0.6f,
+    .scale = 0.36f,
     .behavior = _behavior_fan_ui,
   });
-
-  _add_card_to_hand(game, 0);
-  _add_card_to_hand(game, 1);
-  _add_card_to_hand(game, 2);
-  _add_card_to_hand(game, 3);
-  _add_card_to_hand(game, 4);
-  _add_card_to_hand(game, 5);
-  _add_card_to_hand(game, 6);
-  _add_card_to_hand(game, 7);
-  _add_card_to_hand(game, 8);
-  _add_card_to_hand(game, 9);
-  _add_card_to_hand(game, 10);
-  _add_card_to_hand(game, 11);
-  _add_card_to_hand(game, 12);
-  _add_card_to_hand(game, 13);
-  _add_card_to_hand(game, 14);
-  _add_card_to_hand(game, 15);
 
   /*
   slotkey_t card_id = entity_add_local(&(entity_desc_t) {

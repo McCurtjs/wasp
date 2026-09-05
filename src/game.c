@@ -559,8 +559,8 @@ static slotkey_t _entity_add(const entity_desc_t* proto, bool local_transform) {
     if (local_transform) {
       vec3 pos_relative = v3rotate(entity->pos_local, parent->rot);
       entity->pos = v3add(parent->pos, pos_relative);
-      entity->rot = q4mul(entity->rot_local, parent->rot);
-      entity->scale_local = entity->scale * parent->scale;
+      entity->rot = q4mul(parent->rot, entity->rot_local);
+      entity->scale = parent->scale * entity->scale_local;
     }
     else {
       // Update local transform to be relative to parent's global transform
