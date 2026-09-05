@@ -35,6 +35,12 @@ typedef enum card_type_t {
   CARD_EXACT
 } card_type_t;
 
+typedef enum tile_side_t {
+  TILE_SIDE_NONE,
+  TILE_SIDE_LEFT,
+  TILE_SIDE_RIGHT
+} tile_side_t;
+
 typedef struct tile_t {
   slotkey_t entity_id;
   float vel_y;
@@ -98,10 +104,11 @@ HMap_vsk unit_map = NULL;
 
 bool _cursor_in_card_zone = false;
 
-slotkey_t _selected_tile_id = { 0 };
-slotkey_t _selected_card_id = { 0 };
-slotkey_t _card_fan_id = { 0 };
-slotkey_t _game_board_id = { 0 };
+tile_side_t _selected_tile_side = 0;
+slotkey_t   _selected_tile_id = { 0 };
+slotkey_t   _selected_card_id = { 0 };
+slotkey_t   _card_fan_id = { 0 };
+slotkey_t   _game_board_id = { 0 };
 
 vec2i selector = { 0 };
 
@@ -195,9 +202,12 @@ void _behavior_card_placing(Game game, Entity card_entity, float dt) {
   card_info_t* card_info = smap_card_ref(cards_placed, card_entity->user_id);
   assert(card_info);
 
+  quat orientation = card_info->type == CARD_COL ? q4identity : q4right;
+  orientation = q4mul(orientation, q4up);
+
   // when we're close to the target, swap with the non-moving version
   if (v3dist(card_entity->pos, card_info->pos) < 0.01f) {
-    entity_teleport(card_entity, card_info->pos, q4up);
+    entity_teleport(card_entity, card_info->pos, orientation);
     entity_set_scale(card_entity, 1);
     entity_set_behavior(card_entity, _behavior_card_placed);
     return;
@@ -205,7 +215,7 @@ void _behavior_card_placing(Game game, Entity card_entity, float dt) {
 
   entity_teleport(card_entity
   , v3lerp(card_entity->pos, card_info->pos, CARD_PLACE_SPEED * dt)
-  , q4lerp(card_entity->rot, q4up, CARD_PLACE_SPEED * dt)
+  , q4lerp(card_entity->rot, orientation, CARD_PLACE_SPEED * dt)
   );
   entity_set_scale(card_entity
   , lerp(card_entity->scale, 1, CARD_PLACE_SPEED * dt)
@@ -258,6 +268,61 @@ void _card_remove_at(vec2i card_pos) {
   UNUSED(card_pos);
 }
 
+card_info_t* _card_ref_info_at(vec2i card_pos) {
+  card_info_t* smap_foreach(card_info, cards_placed) {
+    if (i2eq(card_info->key_pos, card_pos)) {
+      return card_info;
+    }
+  }
+  return NULL;
+}
+
+tile_side_t _tile_get_adjacent_empty_location(
+  Entity tile_entity, vec2i* out_key_pos
+) {
+  assert(tile_entity);
+  assert(out_key_pos);
+
+  vec2i key_pos = pos2key(tile_entity->pos);
+
+  // figure out which adjacent slots have no tile
+  vec2i key_br = v2i(key_pos.x + 1, key_pos.y);
+  vec2i key_bl = v2i(key_pos.x, 1 + key_pos.y);
+  slotkey_t slot_br = map_vsk_get_or_default(tile_map, key_br, SK_NULL);
+  slotkey_t slot_bl = map_vsk_get_or_default(tile_map, key_bl, SK_NULL);
+  tile_side_t out_tile_side = TILE_SIDE_NONE;
+
+  if (!slot_br.hash && !slot_bl.hash) {
+    if (_selected_tile_side == TILE_SIDE_RIGHT) {
+      *out_key_pos = key_br;
+      out_tile_side = TILE_SIDE_RIGHT;
+    }
+    else {
+      assert(_selected_tile_side == TILE_SIDE_LEFT);
+      *out_key_pos = key_bl;
+      out_tile_side = TILE_SIDE_LEFT;
+    }
+  }
+  else if (!slot_br.hash) {
+    *out_key_pos = key_br;
+    out_tile_side = TILE_SIDE_RIGHT;
+  }
+  else if (!slot_bl.hash) {
+    *out_key_pos = key_bl;
+    out_tile_side = TILE_SIDE_LEFT;
+  }
+  else {
+    return TILE_SIDE_NONE;
+  }
+
+  // returns true if there is no card already at that location
+  if (_card_ref_info_at(*out_key_pos)) {
+    return TILE_SIDE_NONE;
+  }
+
+  return out_tile_side;
+}
+
 void _behavior_card_selected(Game game, Entity card_entity, float dt) {
   UNUSED(dt);
   UNUSED(game);
@@ -273,10 +338,23 @@ void _behavior_card_selected(Game game, Entity card_entity, float dt) {
     // move to the position of the selected tile
     Entity tile_entity = entity_ref(_selected_tile_id);
     assert(tile_entity);
-    _card_place(card_entity->id
-    , v3add(tile_entity->pos, v3f(0, 0.5, 0))
-    , CARD_ROW
+
+    vec2i key_pos;
+    tile_side_t empty_side = _tile_get_adjacent_empty_location(
+      tile_entity, &key_pos
     );
+
+    if (empty_side) {
+      _card_place(card_entity->id
+      , v23xzf(v2vi(key_pos), 0.1f)
+      , empty_side == TILE_SIDE_RIGHT ? CARD_ROW : CARD_COL
+      );
+    }
+
+    //_card_place(card_entity->id
+    //, v3add(tile_entity->pos, v3f(0, 0.5, 0))
+    //, CARD_ROW
+    //);
   }
 }
 
@@ -309,10 +387,22 @@ void _behavior_tile_selector(Game game, Entity _selector, float dt) {
   if (tile_id.hash) {
     if (!_selected_tile_id.hash) {
       tile_t* tile = smap_tile_ref(tiles, tile_id);
+      assert(tile);
       if (tile->open) {
         Entity tile_entity = entity_ref(tile->entity_id);
         entity_set_tint(tile_entity, b4blue);
         _selected_tile_id = tile_entity->id;
+
+        // figure out which side the pointer is on
+        vec3 cam_right = v3cross(game->camera.front, game->camera.up);
+        vec3 tile_to_cursor = v3sub(point, tile_entity->pos);
+
+        if (v3dot(tile_to_cursor, cam_right) > 0) {
+          _selected_tile_side = TILE_SIDE_RIGHT;
+        }
+        else {
+          _selected_tile_side = TILE_SIDE_LEFT;
+        }
       }
     }
   }

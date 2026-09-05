@@ -51,7 +51,7 @@ typedef enum model_type_t {
 //    updated on the fly (with glBufferSubData). Other model types should be
 //    able to be converted into the Editable type based on their parameters.
 //    Mostly, this would probably be useful for primitives. Editable should also
-//    be convertable back into a Mesh (static draw, no stored data CPU side).
+//    be convertible back into a Mesh (static draw, no stored data CPU side).
 
 // TODO: Remove binding code from the models and instead add a vertex 
 //    descriptor type that describes the format of the verts in a way that can
