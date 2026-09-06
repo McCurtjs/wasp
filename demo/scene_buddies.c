@@ -474,7 +474,11 @@ void _behavior_card_selected(Game game, Entity card_entity, float dt) {
     return;
   }
 
-  if (input_triggered(IN_CLICK) && !_cursor_in_card_zone) {
+  bool play_card_triggered = input_triggered(IN_CLICK)
+  || (game->input.touch.count == 1 && game->input.touch.first->released)
+  ;
+
+  if (!_cursor_in_card_zone && play_card_triggered) {
     index_t card_number = card_entity->material_index;
     _card_cast(game, card_number, card_entity);
   }
@@ -487,7 +491,10 @@ void _behavior_tile_selector(Game game, Entity _selector, float dt) {
 
   if (tiles_settled < tiles->size) return;
 
-  vec3 ray = camera_ray(&game->camera, game->input.mouse.pos);
+  vec2 input_pos = game->input.touch.count == 1
+  ? game->input.touch.first->pos : game->input.mouse.pos;
+
+  vec3 ray = camera_ray(&game->camera, input_pos);
   float t;
 
   if (!v3ray_plane(game->camera.pos, ray, v3origin, v3up, &t)) return;
@@ -577,6 +584,10 @@ static void _tile_remove_at(vec2i pos_key) {
 
   Entity tile_entity = entity_ref(tile_info->entity_id);
   assert(tile_entity);
+
+  if (_selected_tile_id.hash == tile_entity->id.hash) {
+    _selected_tile_id = SK_NULL;
+  }
 
   tile_entity->behavior = NULL;
   entity_remove(tile_entity->id);
@@ -703,6 +714,8 @@ void _behavior_fan_spawn(Game game, Entity e, float dt) {
   entity_remove(e->id);
 }
 
+static bool _mouse_has_moved_since_last_selection = false;
+
 void _behavior_fan_ui(Game game, Entity e, float dt) {
 
   // Center the card fan at the bottom of the screen in front of the camera
@@ -721,6 +734,8 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
     light->pos = game->camera.pos;
   }
 
+  
+
   // Position the cards within the hand
   if (cards->size) {
     index_t card_count = cards->size - (_selected_card_id.hash ? 1 : 0);
@@ -736,11 +751,27 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
     float mouse_x = game->input.mouse.pos.x / fan_scale * fan_width / 2.f;
     float mouse_y = game->input.mouse.pos.y;
 
+    if (game->input.touch.count == 1) {
+      mouse_x = game->input.touch.first->pos.x / fan_scale * fan_width / 2.f;
+      mouse_y = game->input.touch.first->pos.y;
+    }
+    else if (!_mouse_has_moved_since_last_selection) {
+      if (v2dist(game->input.mouse.move, v2zero) < 0.001f) {
+        mouse_x = 0;
+        mouse_y = 0;
+      }
+      else {
+        _mouse_has_moved_since_last_selection = true;
+      }
+    }
+
     _cursor_in_card_zone
     =  mouse_x < fan_width / 2.f + spacing / 2.f
     && mouse_x > -fan_width / 2.f - spacing / 2.f
     && mouse_y < -0.55f - (0.2f * (mouse_x * mouse_x))
     ;
+
+    quat fan_tilt = q4axang(v3up, 0.1f);
 
     slotkey_t hovered = SK_NULL;
 
@@ -748,6 +779,7 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
       Entity card = entity_ref(cards->begin[i]);
 
       vec3 target_pos = v3f(slot_pos, 0, 0);
+      quat target_tilt = fan_tilt;
 
       target_pos.y = sinf(2.f * game->scene_time + 4.f * slot_pos) * 0.02f;
       target_pos.y -= 0.2f * (slot_pos * slot_pos);
@@ -755,6 +787,7 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
       // Mark a card as selected when clicked
       if (card->id.hash == _selected_card_id.hash) {
         target_pos = v3f(fan_width / fan_scale / 2.3f, 0.5f, 0.f);
+        target_tilt = q4axang(v3up, -0.1f);
       }
 
       // adjust the hovered card to appear above the others
@@ -780,14 +813,19 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
         slot_pos += spacing;
       }
 
-
       target_pos = v3lerp(card->pos_local, target_pos, 30.f * dt);
-      entity_set_local_position(card, target_pos);
+      target_tilt = q4lerp(card->rot_local, target_tilt, 30.f *dt);
+      entity_teleport_local(card, target_pos, target_tilt);
     }
 
+    bool select_triggered = input_triggered(IN_CLICK)
+    || (game->input.touch.count == 1 && game->input.touch.first->released)
+    ;
+
     // On click, put the card in a "selected" state
-    if (hovered.hash && input_triggered(IN_CLICK)) {
+    if (hovered.hash && select_triggered) {
       _card_select(hovered);
+      _mouse_has_moved_since_last_selection = false;
     }
   }
 }
@@ -905,7 +943,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   // Camera Controller
   entity_add(&(entity_desc_t) {
     .name = S("Camera controller"),
-    .behavior = _behavior_camera_test,
+    // .behavior = _behavior_camera_test,
   });
 
   //*
