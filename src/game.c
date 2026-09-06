@@ -325,18 +325,35 @@ static Game_Internal* game_get_local_internal(void) {
 
 static void _game_entity_remove_execute(Game_Internal* game, slotkey_t key) {
   entity_t* entity = smap_entity_ref(game->entities, key);
+  if (!entity) return;
 
-  if (entity) {
-    if (entity->ondelete) {
-      entity->ondelete((Game)game, entity);
-    }
-
-    // remove registrations from renderer, physics, etc queues here
-    renderer_entity_unregister(entity);
-
-    // remove from the primary list of game entities
-    smap_entity_remove(game->entities, entity->id);
+  if (entity->ondelete) {
+    entity->ondelete((Game)game, entity);
   }
+
+  // remove registrations from renderer, physics, etc queues here
+  renderer_entity_unregister(entity);
+
+  // manage the hierarchy connections
+  slotkey_t parent_id = entity->parent_id;
+  entity_disown(entity);
+  if (entity->child_id.hash) {
+    slotkey_t child_id = entity->child_id;
+
+    do {
+      Entity child = entity_ref(child_id);
+      assert(child);
+      child_id = child->sibling_id;
+      child->parent_id = SK_NULL;
+      child->sibling_id = SK_NULL;
+      entity_set_parent_id(child, parent_id);
+    } while (child_id.hash != entity->child_id.hash);
+
+    entity->child_id = SK_NULL;
+  }
+
+  // remove from the primary list of game entities
+  smap_entity_remove(game->entities, entity->id);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -642,10 +659,33 @@ entity_t* entity_ref(slotkey_t id) {
 // Setters for entity properties
 ////////////////////////////////////////////////////////////////////////////////
 
+static void _entity_deparent(Entity entity) {
+  Entity parent = entity_ref(entity->parent_id);
+  assert(parent);
+  if (entity->sibling_id.hash == entity->id.hash) {
+    assert(parent->child_id.hash == entity->id.hash);
+    parent->child_id = SK_NULL;
+  }
+  else if (entity->sibling_id.hash) {
+    Entity sibling = entity;
+    do {
+      sibling = entity_ref(sibling->sibling_id);
+    } while (sibling->sibling_id.hash != entity->id.hash);
+    sibling->sibling_id = entity->sibling_id;
+    if (parent->child_id.hash == entity->id.hash) {
+      parent->child_id = sibling->id;
+    }
+  }
+}
+
 void entity_set_parent(Entity entity, Entity new_parent) {
   assert(entity);
   assert(new_parent);
   if (entity->parent_id.hash == new_parent->id.hash) return;
+  if (!new_parent) {
+    entity_disown(entity);
+    return;
+  }
 
   vec3 relative_offset = v3sub(entity->pos, new_parent->pos);
   quat parent_inv_rot = q4inv(new_parent->rot);
@@ -653,6 +693,10 @@ void entity_set_parent(Entity entity, Entity new_parent) {
   entity->rot_local = q4mul(entity->rot, parent_inv_rot);
   entity->scale_local = entity->scale / new_parent->scale;
   entity->parent_id = new_parent->id;
+
+  if (entity->parent_id.hash) {
+    _entity_deparent(entity);
+  }
 
   if (new_parent->child_id.hash) {
     Entity new_sibling = entity_ref(new_parent->child_id);
@@ -666,27 +710,15 @@ void entity_set_parent(Entity entity, Entity new_parent) {
   }
 }
 
+void entity_set_parent_id(Entity entity, slotkey_t new_parent_id) {
+  Entity new_parent = entity_ref(new_parent_id);
+  entity_set_parent(entity, new_parent);
+}
+
 void entity_disown(Entity entity) {
   assert(entity);
   if (!entity->parent_id.hash) return;
-  Entity parent = entity_ref(entity->parent_id);
-  assert(parent);
-
-  if (entity->sibling_id.hash == entity->id.hash) {
-    assert(parent->child_id.hash == entity->id.hash);
-    parent->child_id = SK_NULL;
-  }
-  else {
-    Entity sibling = entity;
-    loop {
-      sibling = entity_ref(sibling->sibling_id);
-      until(sibling->sibling_id.hash == entity->id.hash);
-    }
-    sibling->sibling_id = entity->sibling_id;
-    if (parent->child_id.hash == entity->id.hash) {
-      parent->child_id = sibling->id;
-    }
-  }
+  _entity_deparent(entity);
   entity->transform_local = entity->transform;
   entity->parent_id = SK_NULL;
   entity->sibling_id = SK_NULL;

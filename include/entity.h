@@ -144,6 +144,7 @@ Entity    entity_ref(slotkey_t entity_id);
 Entity    entity_next(slotkey_t* entity_id);
 
 void      entity_set_parent(Entity, Entity new_parent);
+void      entity_set_parent_id(Entity, slotkey_t new_parent_id);
 void      entity_disown(Entity);
 void      entity_set_behavior(Entity, entity_update_fn_t behavior);
 void      entity_set_onrender(Entity, entity_render_fn_t onrender);

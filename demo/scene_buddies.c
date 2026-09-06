@@ -35,6 +35,44 @@ typedef enum card_type_t {
   CARD_EXACT
 } card_type_t;
 
+typedef enum card_zone_t {
+  ZONE_CAST, // no targeting
+  ZONE_UNIT, // choose a single unit
+  ZONE_MOVE, // choose a unit then an empty square within range
+  ZONE_PUSH, // choose a unit then an adjacent unit
+  ZONE_TILE, // choose an empty tile
+  ZONE_EDGE, // choose a tile on the board edge
+  ZONE_OPEN, // choose any space with no tile
+} card_zone_t;
+
+typedef struct card_t {
+  slice_t name;
+  card_zone_t zone;
+  int power;
+  bool persist;
+} card_t;
+
+#define T slice_static
+
+static card_t _card_library[] = {
+  { .name = T("Move"),      .zone = ZONE_MOVE, .persist = false },
+  { .name = T("Tower"),     .zone = ZONE_TILE, .persist = false },
+  { .name = T("World"),     .zone = ZONE_OPEN, .persist = false },
+  { .name = T("Attack"),    .zone = ZONE_PUSH, .persist = false },
+  { .name = T("Buff 2"),    .zone = ZONE_EDGE, .persist = true, .power = 2 },
+  { .name = T("Buff 3"),    .zone = ZONE_EDGE, .persist = true, .power = 3 },
+  { .name = T("Buff 4"),    .zone = ZONE_EDGE, .persist = true, .power = 4 },
+  { .name = T("Buff 5"),    .zone = ZONE_EDGE, .persist = true, .power = 5 },
+  { .name = T("Shield 2"),  .zone = ZONE_EDGE, .persist = true, .power = 2 },
+  { .name = T("Shield 3"),  .zone = ZONE_EDGE, .persist = true, .power = 3 },
+  { .name = T("Shield 4"),  .zone = ZONE_EDGE, .persist = true, .power = 4 },
+  { .name = T("Shield 5"),  .zone = ZONE_EDGE, .persist = true, .power = 5 },
+  { .name = T("Wheel"),     .zone = ZONE_CAST, .persist = false },
+  { .name = T("Death"),     .zone = ZONE_EDGE, .persist = true },
+  { .name = T("Negate"),    .zone = ZONE_EDGE, .persist = false },
+  { .name = T("Nothing"),   .zone = ZONE_CAST, .persist = false },
+};
+
 typedef enum tile_side_t {
   TILE_SIDE_NONE,
   TILE_SIDE_LEFT,
@@ -51,11 +89,13 @@ typedef struct tile_t {
 typedef struct unit_t {
   slotkey_t entity_id;
   vec2i pos;
+  float vel_y;
 } unit_t;
 
 typedef struct card_info_t {
   slotkey_t entity_id;
   card_type_t type;
+  card_t* card;
   vec2i key_pos;
   vec3 pos;
 } card_info_t;
@@ -110,20 +150,32 @@ slotkey_t   _selected_card_id = { 0 };
 slotkey_t   _card_fan_id = { 0 };
 slotkey_t   _game_board_id = { 0 };
 
-vec2i selector = { 0 };
+vec2i _grid_pos = { 0 };
 
 #include <math.h>
 
-#define TILE_SCALE 0.9f
+#define _TILE_SCALE 0.9f
+#define _GRAVITY 9.8f
 
-static tile_t* _add_tile_if_valid(Game game, vec2i key);
-static tile_t* _add_tile(Game game, vec2i key);
+static tile_t*  _add_tile_if_valid(Game game, vec2i key);
+static tile_t*  _add_tile(Game game, vec2i key);
+static unit_t*  _unit_ref_at(vec2i pos_key);
+static Entity   _unit_ref_entity_at(vec2i pos_key);
+static void     _unit_remove_at(vec2i pos_key);
+static tile_t*  _tile_ref_at(vec2i pos_key);
+static Entity   _tile_ref_entity_at(vec2i pos_key);
+static void     _tile_remove_at(vec2i pos_key);
 
 void _behavior_camera_test(Game game, entity_t* e, float dt);
 void _behavior_card_selected(Game game, Entity card_entity, float dt);
+void _behavior_tile_breaking(Game game, Entity tile_entity, float dt);
 
 static vec2i pos2key(vec3 pos) {
   return v2iv(v2add(v32xz(pos), v2f(0.5f, 0.5f)));
+}
+
+static vec3 key2pos(vec2i pos_key) {
+  return v23xz(v2vi(pos_key));
 }
 
 static Entity pos2tile_entity(vec3 pos) {
@@ -164,7 +216,7 @@ void _add_card_to_hand(Game game, int card_type) {
     .name = S("card"),
     .parent_id = _card_fan_id,
     .model = game->demo->models.card,
-    .material = game->demo->materials.atlas,
+    .material = game->demo->materials.cards,
     .material_index = card_type,
     .renderer = renderer_pbr,
     .rot = fan_tilt,
@@ -174,7 +226,7 @@ void _add_card_to_hand(Game game, int card_type) {
   arr_sk_add_back(cards, card_id);
 }
 
-#define CARD_PLACE_SPEED 15.f
+#define _CARD_PLACE_SPEED 15.f
 
 void _behavior_card_placed(Game game, Entity card_entity, float dt) {
   UNUSED(game);
@@ -214,11 +266,11 @@ void _behavior_card_placing(Game game, Entity card_entity, float dt) {
   }
 
   entity_teleport(card_entity
-  , v3lerp(card_entity->pos, card_info->pos, CARD_PLACE_SPEED * dt)
-  , q4lerp(card_entity->rot, orientation, CARD_PLACE_SPEED * dt)
+  , v3lerp(card_entity->pos, card_info->pos, _CARD_PLACE_SPEED * dt)
+  , q4lerp(card_entity->rot, orientation, _CARD_PLACE_SPEED * dt)
   );
   entity_set_scale(card_entity
-  , lerp(card_entity->scale, 1, CARD_PLACE_SPEED * dt)
+  , lerp(card_entity->scale, 1, _CARD_PLACE_SPEED * dt)
   );
 }
 
@@ -258,10 +310,24 @@ void _card_place(slotkey_t card_entity_id, vec3 pos, card_type_t type) {
 void _card_remove(slotkey_t card_entity_id) {
   Entity card_entity = entity_ref(card_entity_id);
   assert(card_entity);
-  assert(card_entity->user_id.hash == card_entity_id.hash);
 
-  smap_card_remove(cards_placed, card_entity_id);
-  card_entity->user_id = SK_NULL;
+  // remove held cards from the "hand" list
+  if (card_entity->user_id.hash) {
+    smap_card_remove(cards_placed, card_entity_id);
+    card_entity->user_id = SK_NULL;
+  }
+  // remove placed cards from the placed map
+  else {
+    index_t card_list_index = arr_sk_find_index(cards, &_selected_card_id);
+    assert(card_list_index != cards->size);
+    arr_sk_remove(cards, card_list_index);
+  }
+
+  entity_remove(card_entity_id);
+
+  if (_selected_card_id.hash == card_entity->id.hash) {
+    _selected_card_id = SK_NULL;
+  }
 }
 
 void _card_remove_at(vec2i card_pos) {
@@ -323,6 +389,80 @@ tile_side_t _tile_get_adjacent_empty_location(
   return out_tile_side;
 }
 
+bool _card_cast(Game game, index_t card_number, Entity card_entity) {
+  assert(card_number >= 0);
+  if (card_number >= ARRAY_COUNT(_card_library)) return false;
+  card_t oracle = _card_library[card_number];
+
+  Entity selected_tile = entity_ref(_selected_tile_id);
+  unit_t* selected_unit = NULL;
+  tile_side_t orientation = TILE_SIDE_LEFT;
+  vec2i persist_pos = _grid_pos;
+
+  // Validate castability of the card based on its parameters
+  switch (oracle.zone) {
+    case ZONE_CAST: {
+      assert(!oracle.persist);
+    } break;
+
+    case ZONE_TILE: {
+      if (!selected_tile) return false;
+    } break;
+
+    case ZONE_UNIT: {
+      if (!selected_tile) return false;
+      selected_unit = _unit_ref_at(pos2key(selected_tile->pos));
+      if (!selected_unit) return false;
+    }
+
+    case ZONE_EDGE: {
+      if (!selected_tile) return false;
+      orientation = _tile_get_adjacent_empty_location(
+        selected_tile, &persist_pos
+      );
+      if (!orientation) return false;
+    } break;
+
+    case ZONE_OPEN: {
+      if (selected_tile) return false;
+    } break;
+
+    default: {
+      return false;
+    } break;
+  };
+
+  // Place the card if it persists on the board
+  if (oracle.persist) {
+    _card_place(card_entity->id
+    , v23xzf(v2vi(persist_pos), 0.1f)
+    , orientation
+    );
+  }
+  else {
+    _card_remove(card_entity->id);
+  }
+
+  // Do specific effects for certain cards
+  if (slice_eq(oracle.name, S("Tower"))) {
+    assert(selected_tile);
+    entity_set_behavior(selected_tile, _behavior_tile_breaking);
+  }
+  else if (slice_eq(oracle.name, S("World"))) {
+    _add_tile_if_valid(game, persist_pos);
+  }
+  else if (slice_eq(oracle.name, S("Wheel"))) {
+    _add_card_to_hand(game, 1);
+    _add_card_to_hand(game, 2);
+    _add_card_to_hand(game, 12);
+  }
+  else if (slice_eq(oracle.name, S("Negate"))) {
+    _card_remove_at(persist_pos);
+  }
+
+  return true;
+}
+
 void _behavior_card_selected(Game game, Entity card_entity, float dt) {
   UNUSED(dt);
   UNUSED(game);
@@ -334,27 +474,9 @@ void _behavior_card_selected(Game game, Entity card_entity, float dt) {
     return;
   }
 
-  if (input_triggered(IN_CLICK) && _selected_tile_id.hash) {
-    // move to the position of the selected tile
-    Entity tile_entity = entity_ref(_selected_tile_id);
-    assert(tile_entity);
-
-    vec2i key_pos;
-    tile_side_t empty_side = _tile_get_adjacent_empty_location(
-      tile_entity, &key_pos
-    );
-
-    if (empty_side) {
-      _card_place(card_entity->id
-      , v23xzf(v2vi(key_pos), 0.1f)
-      , empty_side == TILE_SIDE_RIGHT ? CARD_ROW : CARD_COL
-      );
-    }
-
-    //_card_place(card_entity->id
-    //, v3add(tile_entity->pos, v3f(0, 0.5, 0))
-    //, CARD_ROW
-    //);
+  if (input_triggered(IN_CLICK) && !_cursor_in_card_zone) {
+    index_t card_number = card_entity->material_index;
+    _card_cast(game, card_number, card_entity);
   }
 }
 
@@ -371,9 +493,9 @@ void _behavior_tile_selector(Game game, Entity _selector, float dt) {
   if (!v3ray_plane(game->camera.pos, ray, v3origin, v3up, &t)) return;
 
   vec3 point = v3add(game->camera.pos, v3scale(ray, t));
-  selector = pos2key(point);
+  _grid_pos = pos2key(point);
 
-  slotkey_t tile_id = map_vsk_get_or_default(tile_map, selector, SK_NULL);
+  slotkey_t tile_id = map_vsk_get_or_default(tile_map, _grid_pos, SK_NULL);
   Entity selected_tile_entity = entity_ref(_selected_tile_id);
 
   // if there's a different selected tile already, clear its tint
@@ -406,39 +528,98 @@ void _behavior_tile_selector(Game game, Entity _selector, float dt) {
       }
     }
   }
-  // create a new tile if we're out of bounds and click
-  else if (!_cursor_in_card_zone && input_triggered(IN_CLICK)) {
-    _add_tile_if_valid(game, selector);
+}
+
+static unit_t* _unit_ref_at(vec2i pos_key) {
+  unit_t* smap_foreach(unit, units) {
+    if (i2eq(unit->pos, pos_key)) {
+      return unit;
+    }
+  }
+  return NULL;
+}
+
+static Entity _unit_ref_entity_at(vec2i pos_key) {
+  unit_t* unit_info = _unit_ref_at(pos_key);
+  if (!unit_info) return NULL;
+  return entity_ref(unit_info->entity_id);
+}
+
+static void _unit_remove_at(vec2i pos_key) {
+  unit_t* unit_info = _unit_ref_at(pos_key);
+  if (!unit_info) return;
+
+  Entity unit_entity = entity_ref(unit_info->entity_id);
+  assert(unit_entity);
+
+  unit_entity->behavior = NULL;
+  entity_remove(unit_entity->id);
+  smap_unit_remove(units, unit_entity->user_id);
+}
+
+static tile_t* _tile_ref_at(vec2i pos_key) {
+  slotkey_t tile_id = map_vsk_get_or_default(tile_map, pos_key, SK_NULL);
+  if (!tile_id.hash) return NULL;
+  tile_t* ret = smap_tile_ref(tiles, tile_id);
+  assert(ret);
+  return ret;
+}
+
+static Entity _tile_ref_entity_at(vec2i pos_key) {
+  tile_t* tile_info = _tile_ref_at(pos_key);
+  if (!tile_info) return NULL;
+  return entity_ref(tile_info->entity_id);
+}
+
+static void _tile_remove_at(vec2i pos_key) {
+  tile_t* tile_info = _tile_ref_at(pos_key);
+  if (!tile_info) return;
+
+  Entity tile_entity = entity_ref(tile_info->entity_id);
+  assert(tile_entity);
+
+  tile_entity->behavior = NULL;
+  entity_remove(tile_entity->id);
+  smap_tile_remove(tiles, tile_entity->user_id);
+  map_vsk_erase(tile_map, pos_key);
+}
+
+void _behavior_tile_breaking(Game game, Entity tile_entity, float dt) {
+  UNUSED(game);
+  tile_t* tile = smap_tile_ref(tiles, tile_entity->user_id);
+  assert(tile);
+
+  entity_translate(tile_entity, v3f(0, tile->vel_y * dt, 0));
+  tile->vel_y -= _GRAVITY * dt;
+  entity_set_tint(tile_entity, tile->color);
+
+  if (tile_entity->pos.y < -10) {
+    _tile_remove_at(pos2key(tile_entity->pos));
   }
 }
 
-void _behavior_tile(Game game, Entity e, float dt) {
+void _behavior_tile(Game game, Entity tile_entity, float dt) {
   UNUSED(game);
   UNUSED(dt);
-  tile_t* tile = smap_tile_ref(tiles, e->user_id);
+  tile_t* tile = smap_tile_ref(tiles, tile_entity->user_id);
 
-  if (e->id.hash == _selected_tile_id.hash) {
-    entity_set_tint(e, b4blue);
-
-    if (input_triggered(IN_CLICK)) {
-      tile->color = b4black;
-      tile->open = false;
-    }
+  if (tile_entity->id.hash == _selected_tile_id.hash) {
+    entity_set_tint(tile_entity, b4blue);
   }
   else {
-    entity_set_tint(e, tile->color);
+    entity_set_tint(tile_entity, tile->color);
   }
 }
 
 void _behavior_tile_entry(Game game, Entity e, float dt) {
   UNUSED(game);
-  const float settle_height = -(TILE_SCALE / 2.f);
+  const float settle_height = -(_TILE_SCALE / 2.f);
 
   tile_t* tile = smap_tile_ref(tiles, e->user_id);
   assert(tile);
 
   entity_translate(e, v3f(0, tile->vel_y * dt * 2.f, 0));
-  tile->vel_y -= 9.8f * dt * 2.f;
+  tile->vel_y -= _GRAVITY * dt * 2.f;
 
   if (tile->vel_y < 0 && e->pos.y <= settle_height) {
     // tile should settle at -1/2 so the top of the platform is at y = 0
@@ -447,6 +628,7 @@ void _behavior_tile_entry(Game game, Entity e, float dt) {
     entity_set_position(e, new_pos);
     entity_set_behavior(e, _behavior_tile);
     ++tiles_settled;
+    tile->vel_y = 0;
   }
 }
 
@@ -469,7 +651,7 @@ static tile_t* _add_tile(Game game, vec2i key) {
     .model = game->demo->models.box,
     .material = game->demo->materials.crate,
     .pos = pos,
-    .scale = TILE_SCALE,
+    .scale = _TILE_SCALE,
     .tint = color,
     .renderer = renderer_pbr,
     .behavior = _behavior_tile_entry,
@@ -489,16 +671,6 @@ static tile_t* _add_tile_if_valid(Game game, vec2i key) {
   if (map_vsk_has_key(tile_map, key)) return NULL;
 
   return _add_tile(game, key);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-void _behavior_unit(Game game, Entity e, float dt) {
-  UNUSED(game);
-  UNUSED(dt);
-  unit_t* unit = smap_unit_ref(units, e->user_id);
-
-
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -622,6 +794,64 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+#define _UNIT_FLOOR_HEIGHT 0.25f
+
+void _behavior_unit(Game game, Entity unit_entity, float dt) {
+  UNUSED(game);
+  UNUSED(dt);
+  unit_t* unit = smap_unit_ref(units, unit_entity->user_id);
+  tile_t* tile = smap_tile_ref(tiles, _selected_tile_id);
+
+  if (input_triggered(IN_CLICK)) {
+
+  }
+}
+
+void _behavior_unit_entering(Game game, Entity unit_entity, float dt) {
+  UNUSED(game);
+
+  unit_t* unit_info = smap_unit_ref(units, unit_entity->user_id);
+  assert(unit_info);
+
+  entity_translate(unit_entity, v3scale(v3down, unit_info->vel_y * dt));
+  unit_info->vel_y += _GRAVITY * dt;
+
+  if (unit_entity->pos.y < _UNIT_FLOOR_HEIGHT) {
+    vec3 new_pos = unit_entity->pos; new_pos.y = _UNIT_FLOOR_HEIGHT;
+    entity_set_position(unit_entity, new_pos);
+    entity_set_behavior(unit_entity, _behavior_unit);
+  }
+}
+
+void _add_unit_to_board(Game game, vec2i pos, int side) {
+  UNUSED(game);
+
+  slotkey_t unit_id;
+  unit_t* unit_info = smap_unit_emplace(units, &unit_id);
+
+  slotkey_t entity_id = entity_add(&(entity_desc_t) {
+    .name = side ? S("Unit_P1") : S("Unit_P2"),
+    .parent_id = _game_board_id,
+    .user_id = unit_id,
+    .model = game->demo->models.box,
+    .material = game->demo->materials.tiles,
+    .pos = v3add(key2pos(pos), v3scale(v3up, 10)),
+    .scale = 0.5f,
+    .tint = b4white,
+    .renderer = renderer_pbr,
+    .behavior = _behavior_unit_entering,
+  });
+
+  *unit_info = (unit_t) {
+    .entity_id = entity_id,
+    .pos = pos,
+    .vel_y = 0,
+  };
+
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 void _unload_buddies(Game game) {
   UNUSED(game);
   smap_tile_delete(&tiles);
@@ -644,6 +874,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   cards = arr_sk_new();
   cards_placed = smap_card_new();
   _selected_tile_id = SK_NULL;
+  _selected_card_id = SK_NULL;
   tiles_settled = 0;
 
   game->camera.pos = v3f(5.5f, 8, 5.5f);
@@ -658,7 +889,7 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   });
 
   _cards_backlight = light_add((light_t) {
-    .intensity = 40.f,
+    .intensity = 4.f,
     .color = v3f(1, 1, 0.9f),
   });
 
@@ -691,21 +922,6 @@ scene_unload_fn_t scene_load_buddies(Game game) {
     }
   }
 
-  // Put down some units
-  Entity middle_tile = pos2tile_entity(v3origin);
-  entity_add(&(entity_desc_t) {
-    .name = S("Unit"),
-    .parent_id = middle_tile ? middle_tile->id : SK_NULL,
-    .model = demo->models.box,
-    .material = demo->materials.tiles,
-    .pos = v3f(0, 0.25f, 0),
-    .scale = 0.5f,
-    .tint = b4white,
-    .renderer = renderer_pbr,
-    .behavior = _behavior_unit,
-  });
-  //*/
-
   // Create cards
   vec3 fan_origin = v3add(game->camera.pos,
     v3sub(game->camera.front, v3scale(game->camera.up, 2.f))
@@ -724,6 +940,9 @@ scene_unload_fn_t scene_load_buddies(Game game) {
     .scale = 0.36f,
     .behavior = _behavior_fan_ui,
   });
+
+  // Make some units
+  _add_unit_to_board(game, v2i(0, 0), 0);
 
   /*
   slotkey_t card_id = entity_add_local(&(entity_desc_t) {

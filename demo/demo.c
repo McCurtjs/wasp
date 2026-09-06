@@ -212,6 +212,10 @@ bool wasp_load(Game game) {
   demo.materials.atlas->weight_metalness = 1.0f;
   //*/
 
+  demo.materials.cards =
+    mat_new_atlas(S("cards.jpg"), mat_params_diffuse, v2i(4, 4));
+  demo.materials.atlas->weight_roughness = 1.0f;
+
   /*
   Image save_test = img_load_async(S("./res/textures/rustediron2_r.jpg"));
   Image save_tes2 = img_load_async(S("./res/textures/rustediron2_m.jpg"));

@@ -64,6 +64,7 @@ typedef struct demo_materials_t {
   Material tiles;
   Material crate;
   Material mudds;
+  Material cards;
   Material renderite;
 } demo_materials_t;
 
