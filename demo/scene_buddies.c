@@ -718,24 +718,6 @@ static bool _mouse_has_moved_since_last_selection = false;
 
 void _behavior_fan_ui(Game game, Entity e, float dt) {
 
-  // Center the card fan at the bottom of the screen in front of the camera
-  vec3 cam_right = v3cross(game->camera.front, game->camera.up);
-  vec3 cam_up = v3norm(v3cross(cam_right, game->camera.front));
-
-  vec3 fan_origin = v3add(game->camera.pos,
-    v3sub(game->camera.front, v3scale(cam_up, 0.5f))
-  );
-  quat fan_orientation = q4look(v3neg(game->camera.front), cam_up);
-  entity_teleport(e, fan_origin, fan_orientation);
-
-  // Always keep the light behind the card fan
-  light_t* light = light_ref(_cards_backlight);
-  if (light) {
-    light->pos = game->camera.pos;
-  }
-
-  
-
   // Position the cards within the hand
   if (cards->size) {
     index_t card_count = cards->size - (_selected_card_id.hash ? 1 : 0);
@@ -770,6 +752,27 @@ void _behavior_fan_ui(Game game, Entity e, float dt) {
     && mouse_x > -fan_width / 2.f - spacing / 2.f
     && mouse_y < -0.55f - (0.2f * (mouse_x * mouse_x))
     ;
+
+    // Temporary behavior to make moving the camera possible
+    if (!_cursor_in_card_zone) {
+      _behavior_camera_test(game, e, dt);
+    }
+
+    // Center the card fan at the bottom of the screen in front of the camera
+    vec3 cam_right = v3cross(game->camera.front, game->camera.up);
+    vec3 cam_up = v3norm(v3cross(cam_right, game->camera.front));
+
+    vec3 fan_origin = v3add(game->camera.pos,
+      v3sub(game->camera.front, v3scale(cam_up, 0.5f))
+    );
+    quat fan_orientation = q4look(v3neg(game->camera.front), cam_up);
+    entity_teleport(e, fan_origin, fan_orientation);
+
+    // Always keep the light behind the card fan
+    light_t* light = light_ref(_cards_backlight);
+    if (light) {
+      light->pos = game->camera.pos;
+    }
 
     quat fan_tilt = q4axang(v3up, 0.1f);
 
@@ -921,14 +924,17 @@ scene_unload_fn_t scene_load_buddies(Game game) {
   camera_look_at(&game->camera, game->demo->target);
 
   light_add((light_t) {
-    .intensity = 2000.f,
+    .intensity = 0.9f,
     .color = c4white.rgb,
     .pos = v3f(-10, 12, 5),
+    .radius = 1000,
+    .dir = v3norm(v3f(1, -1, 1)),
   });
 
   _cards_backlight = light_add((light_t) {
-    .intensity = 4.f,
-    .color = v3f(1, 1, 0.9f),
+    .intensity = 0.001f,
+    .radius = 2.f,
+    .color = c4black.rgb,//v3f(1, 1, 0.9f),
   });
 
   gfx_set_vsync(true);

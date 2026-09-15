@@ -680,12 +680,11 @@ static void _entity_deparent(Entity entity) {
 
 void entity_set_parent(Entity entity, Entity new_parent) {
   assert(entity);
-  assert(new_parent);
-  if (entity->parent_id.hash == new_parent->id.hash) return;
   if (!new_parent) {
     entity_disown(entity);
     return;
   }
+  if (entity->parent_id.hash == new_parent->id.hash) return;
 
   vec3 relative_offset = v3sub(entity->pos, new_parent->pos);
   quat parent_inv_rot = q4inv(new_parent->rot);

@@ -179,6 +179,13 @@ light_t* light_ref(slotkey_t light_id) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+light_t* light_next(slotkey_t* light_id) {
+  LIGHT_INTERNAL;
+  return smap_light_next(graphics->lights, light_id);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 void light_remove(slotkey_t light_id) {
   LIGHT_INTERNAL;
   smap_light_remove(graphics->lights, light_id);

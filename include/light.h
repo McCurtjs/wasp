@@ -30,12 +30,22 @@
 #include "slotkey.h"
 
 typedef struct light_t {
+  // Position of the light in world space
   vec3 pos;
+
+  // Direction of a light for non-point shapes in world space (euler?)
   vec3 dir;
+
+  // Light color
   vec3 color;
 
+  // Brightness
   float intensity;
+
+  // Radius of a light with a non-point shpae (cylendar)
   float radius;
+
+  // Percentage (0-1) for spotlight falloff (cone-light)
   float spot_outer;
   float spot_inner;
 } light_t;
@@ -50,6 +60,7 @@ typedef struct light_t {
 slotkey_t light_add(light_t light);
 index_t   light_count(void);
 light_t*  light_ref(slotkey_t id);
+light_t*  light_next(slotkey_t* id);
 void      light_remove(slotkey_t id);
 void      light_clear(void);
 

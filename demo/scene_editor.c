@@ -225,6 +225,7 @@ typedef enum object_mode_t {
   OM_ENTITIES,
   OM_EFFECTS,
   OM_EMITTERS,
+  OM_LIGHTS,
   OM_COUNT
 } object_mode_t;
 
@@ -279,6 +280,7 @@ static object_mode_t  _object_mode = OM_ENTITIES;
 static editor_mode_t  _edit_mode = EM_SELECT;
 static slotkey_t      _selected_entity = { 0 };
 static slotkey_t      _selected_emitter = { 0 };
+static slotkey_t      _selected_light = { 0 };
 static ParticleEffect _selected_effect = NULL;
 static quat           _selected_rot = { 0 };
 static vec3           _selected_axis = { 0 };
@@ -474,6 +476,24 @@ ParticleEmitter _editor_set_emitter(Game game, slotkey_t emitter_id) {
   return ret;
 }
 
+light_t* _editor_set_light(slotkey_t light_id) {
+  light_t* ret = light_ref(light_id);
+
+  if (ret) {
+    quat quat_dir = q4from_to(v3zero, ret->dir);
+    _selected_light = light_id;
+    _selected_euler = ret->dir;
+    _selected_axis = q4axis(quat_dir);
+    _selected_angle = q4angle(quat_dir);
+    _selected_rot = quat_dir;
+  }
+  else {
+    _selected_light = SK_NULL;
+  }
+
+  return ret;
+}
+
 void _editor_set_object_mode(Game game, object_mode_t mode) {
   switch (mode) {
 
@@ -489,6 +509,10 @@ void _editor_set_object_mode(Game game, object_mode_t mode) {
     _editor_set_entity(game, SK_NULL);
     break;
 
+  case OM_LIGHTS:
+    _editor_set_light(SK_NULL);
+    break;
+
   default:
     assert(false);
     break;
@@ -502,6 +526,7 @@ void _editor_panel_info_object_mode_select(Game game) {
   { "Entities"
   , "Effects"
   , "Emitters"
+  , "Lights"
   };
 
   _panel_open_information = igBegin("Information", NULL, flags_information);
@@ -684,6 +709,35 @@ void _editor_panel_info_emitters(Game game) {
   }
 }
 
+void _editor_panel_info_lights(Game game) {
+  UNUSED(game);
+  igPushItemWidth(-1);
+  if (igBeginListBox("##light_select", v2imfillspace)) {
+
+    if (igSelectable_Bool("<None>", _selected_light.hash == 0, 0, v2imzero)) {
+      _selected_light = SK_NULL;
+    }
+
+    light_t* light;
+    slotkey_t id = SK_NULL;
+    while ((light = light_next(&id))) {
+      bool is_selected = id.hash == _selected_light.hash;
+
+      String label = str_format("{}-{}", sk_index(id), sk_unique(id));
+
+      if (igSelectable_Bool(label->begin, is_selected, 0, v2imzero)) {
+        _editor_set_light(id);
+      }
+
+      str_delete(&label);
+    }
+
+    igEndListBox();
+  }
+
+  igPopItemWidth();
+}
+
 void _editor_panel_info_objects(Game game) {
   ImVec2_c v2imwinsize = _get_winsize(game);
 
@@ -698,21 +752,24 @@ void _editor_panel_info_objects(Game game) {
     igBeginChild_Str("panel_objects", (ImVec2_c) { 234, h - y }, child_flags, 0);
 
     switch (_object_mode) {
-    case OM_ENTITIES:
-      _editor_panel_info_entities(game);
-      break;
+      case OM_ENTITIES:
+        _editor_panel_info_entities(game);
+        break;
 
-    case OM_EFFECTS:
-      _editor_panel_info_effects(game);
-      break;
+      case OM_EFFECTS:
+        _editor_panel_info_effects(game);
+        break;
 
-    case OM_EMITTERS:
-      _editor_panel_info_emitters(game);
-      break;
+      case OM_EMITTERS:
+        _editor_panel_info_emitters(game);
+        break;
+
+      case OM_LIGHTS:
+        _editor_panel_info_lights(game);
+        break;
     }
 
     igEndChild();
-
   }
 
   igEnd();
@@ -1249,6 +1306,41 @@ void _editor_panel_emitter_basic(Game game, ParticleEmitter emitter) {
   igEnd();
 }
 
+void _editor_panel_light(Game game, light_t* light) {
+  UNUSED(game);
+  if (!light) return;
+
+  ImVec2_c top_right = (ImVec2_c){ (float)game->window.w, 0 };
+  igSetNextWindowPos(top_right, ImGuiCond_Always, (ImVec2_c) { 1, 0 });
+  igSetNextWindowSize(_get_winsize(game), ImGuiCond_Always);
+
+  if (igBegin("Light", NULL, flags_inspector)) {
+
+    igText("Light id: %i-%i"
+    , sk_index(_selected_light), sk_unique(_selected_light)
+    );
+
+    igText("Position");
+    vec3 fake_pos = light->pos;
+    if (igDragFloat3("##ety_position"
+    , fake_pos.f, 0.1f, -99999.f, 99999.f, "%.2f", 0)
+    ) {
+      light->pos = fake_pos;
+    }
+
+    igText("Rotation (euler)");
+    igDragFloat3("##lit_rot_euler"
+      , light->dir.f, 0.01f, -TAU, TAU, "%.2f", ImGuiSliderFlags_WrapAround
+    );
+
+    igText("Intensity");
+    igDragFloat("Intensity", &light->intensity, 0.01f, 0.f, 99999.f, "%.3f", 0);
+
+  }
+
+  igEnd();
+}
+
 void behavior_editor(Game game, entity_t* e, float dt) {
   UNUSED(dt);
   UNUSED(e);
@@ -1294,6 +1386,10 @@ void behavior_editor(Game game, entity_t* e, float dt) {
       ps_get_emitter(game->particle_system, _selected_emitter);
 
     _editor_panel_emitter_basic(game, emitter);
+  }
+  else if (_selected_light.hash != 0) {
+    light_t* light = light_ref(_selected_light);
+    _editor_panel_light(game, light);
   }
   else if (_object_mode == OM_ENTITIES) {
     if (!entity) return;
