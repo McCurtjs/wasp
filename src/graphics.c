@@ -202,7 +202,7 @@ void light_clear(void) {
 // Build a data texture representing light data for the scene
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma pack(1)
+#pragma pack(push, 1)
 typedef struct light_img_t {
   vec3 pos;
   float radius;
@@ -214,7 +214,7 @@ typedef struct light_img_t {
   vec3 color;
   float _unused;
 } light_img_t;
-#pragma pack()
+#pragma pack(pop)
 
 ////////////////////////////////////////////////////////////////////////////////
 

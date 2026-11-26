@@ -109,6 +109,7 @@ Model       model_new_grid(model_grid_param_t grid);
 Model       model_new_grid_default(int extent);
 Model       model_new_load_obj(slice_t filename);
 Model       model_new_from_obj(slice_t obj_text);
+Model       model_new_load_glb(slice_t filename);
 
 void        model_delete(Model* model);
 

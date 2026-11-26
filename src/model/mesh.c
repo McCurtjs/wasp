@@ -36,6 +36,7 @@ extern Array _new_models;
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "../loaders/obj.h"
+#include "../loaders/glb.h"
 
 typedef struct Model_Internal_Mesh {
   MODEL_PROPS;
@@ -58,7 +59,7 @@ typedef struct Model_Internal_Mesh {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static void _model_build_from_string(Model model, slice_t text) {
+static void _model_build_obj_from_string(Model model, slice_t text) {
   Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
   assert(mesh);
   assert(mesh->type == MODEL_MESH);
@@ -114,6 +115,19 @@ new_obj_cleanup:
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static void _model_build_glb_from_data(Model model, view_byte_t data) {
+  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
+  assert(mesh);
+  assert(mesh->type == MODEL_MESH);
+
+  if (mesh->status != S_BUILDING) return;
+
+  model_glb_t glb = file_load_glb(data);
+  UNUSED(glb);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 void _model_build_mesh(Model model) {
   Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
   assert(mesh);
@@ -128,7 +142,16 @@ void _model_build_mesh(Model model) {
 
   str_log("[Model.load] Building model from file: {}", mesh->file->name);
 
-  _model_build_from_string(model, mesh->file->slice);
+  if (slice_ends_with(mesh->file->name, S(".obj"))) {
+    _model_build_obj_from_string(model, mesh->file->slice);
+  }
+  else if (slice_ends_with(mesh->file->name, S(".glb"))) {
+    _model_build_glb_from_data(model, mesh->file->data);
+  }
+  else {
+    str_log("[Model.load] Unsupported file type: {}", mesh->file->name);
+    mesh->status = S_ERROR;
+  }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -141,7 +164,7 @@ Model model_new_load_obj(slice_t filename) {
   Model_Internal_Mesh* model = malloc(sizeof(*model));
   assert(model);
 
-  str_log("[Model.new] Loading from file: {}", filename);
+  str_log("[Model.new.obj] Loading from file: {}", filename);
 
   *model = (Model_Internal_Mesh) {
   .type = MODEL_MESH,
@@ -162,7 +185,7 @@ Model model_new_from_obj(slice_t obj_text) {
   Model_Internal_Mesh* model = malloc(sizeof(*model));
   assert(model);
 
-  str_write("[Model.new] Loading from text...");
+  str_write("[Model.new.obj] Loading from text...");
 
   *model = (Model_Internal_Mesh){
   .type = MODEL_MESH,
@@ -171,9 +194,30 @@ Model model_new_from_obj(slice_t obj_text) {
 
   arr_insert_back(_new_models, &model);
 
-  _model_build_from_string((Model)model, obj_text);
+  _model_build_obj_from_string((Model)model, obj_text);
 
   str_log("[Model.new] Loaded model: {}", model->name);
+
+  return (Model)model;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+Model model_new_load_glb(slice_t filename) {
+  assert(!slice_is_empty(filename));
+
+  Model_Internal_Mesh* model = malloc(sizeof(*model));
+  assert(model);
+
+  str_log("[Model.new.glb] Loading from file: {}", filename);
+
+  *model = (Model_Internal_Mesh) {
+  .type = MODEL_MESH,
+  .status = S_LOADING,
+  .file = file_new(filename, FM_READ),
+  };
+
+  arr_insert_back(_new_models, &model);
 
   return (Model)model;
 }

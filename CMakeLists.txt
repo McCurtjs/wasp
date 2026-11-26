@@ -44,6 +44,8 @@ target_include_directories(Wasp PUBLIC
 target_sources(Wasp PRIVATE
   src/loaders/obj.c
   src/loaders/obj.h
+  src/loaders/glb.c
+  src/loaders/glb.h
   src/camera.c
   src/draw.c
   src/file.c

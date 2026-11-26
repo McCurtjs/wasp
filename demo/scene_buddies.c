@@ -143,6 +143,7 @@ SlotMap_unit units = NULL;
 HMap_vsk unit_map = NULL;
 
 bool _cursor_in_card_zone = false;
+bool _mouse_has_moved_since_last_selection = false;
 
 tile_side_t _selected_tile_side = 0;
 slotkey_t   _selected_tile_id = { 0 };
@@ -470,6 +471,7 @@ void _behavior_card_selected(Game game, Entity card_entity, float dt) {
   assert(_selected_card_id.hash == card_entity->id.hash);
 
   if (input_triggered(IN_DESELECT)) {
+    _mouse_has_moved_since_last_selection = true;
     _card_select_clear();
     return;
   }
@@ -713,8 +715,6 @@ void _behavior_fan_spawn(Game game, Entity e, float dt) {
 
   entity_remove(e->id);
 }
-
-static bool _mouse_has_moved_since_last_selection = false;
 
 void _behavior_fan_ui(Game game, Entity e, float dt) {
 
