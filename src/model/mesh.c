@@ -133,14 +133,22 @@ void _model_build_mesh(Model model) {
   assert(mesh);
   assert(mesh->type == MODEL_MESH);
 
-  if (mesh->status == S_READY) return;
+  // should be loading, could also have failed
+  if (mesh->status != S_LOADING) return;
   assert(mesh->file);
 
-  if (mesh->status == S_LOADING && mesh->file->status == S_READY) {
+  if (mesh->file->status == S_READY) {
     mesh->status = S_BUILDING;
   }
+  else if (mesh->file->status == S_FAILED) {
+    mesh->status = S_FAILED;
+    str_log("[Model.build] File could not be opened: {}", mesh->file->name);
+    file_delete(&mesh->file);
+  }
 
-  str_log("[Model.load] Building model from file: {}", mesh->file->name);
+  if (mesh->status != S_BUILDING) return;
+
+  str_log("[Model.build] Building model from file: {}", mesh->file->name);
 
   if (slice_ends_with(mesh->file->name, S(".obj"))) {
     _model_build_obj_from_string(model, mesh->file->slice);
@@ -149,7 +157,7 @@ void _model_build_mesh(Model model) {
     _model_build_glb_from_data(model, mesh->file->data);
   }
   else {
-    str_log("[Model.load] Unsupported file type: {}", mesh->file->name);
+    str_log("[Model.build] Unsupported file type: {}", mesh->file->name);
     mesh->status = S_ERROR;
   }
 }

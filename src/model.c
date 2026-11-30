@@ -248,6 +248,9 @@ void model_loading_manager(void) {
       arr_insert_back(_loaded_models, &model);
       arr_remove_unstable(_new_models, i);
     }
+    else if (model->status == S_FAILED) {
+      arr_remove_unstable(_new_models, i);
+    }
     else {
       ++i;
     }

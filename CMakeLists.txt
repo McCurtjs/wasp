@@ -138,6 +138,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   if(MSVC)
     add_library(Natvis_injector)
     target_sources(Natvis_injector PRIVATE lib/mclib/McLib.natvis)
+    target_sources(Natvis_injector PRIVATE WASP.natvis)
     set_target_properties(Natvis_injector PROPERTIES LINKER_LANGUAGE CXX)
   endif()
 

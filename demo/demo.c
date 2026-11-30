@@ -277,7 +277,7 @@ bool wasp_load(Game game) {
   demo.models.grid = model_new_grid_default(100);
   demo.models.gizmo = model_new_grid_default(0);
 
-  Model glb_test = model_new_load_glb(S("./res/models/town/barrels.glb"));
+  Model glb_test = model_new_load_glb(S("./res/models/building-watermill.glb"));
 
   // Assign static sets of game params
   //////////////////////////////////////////////////////////////////////////////

@@ -30,11 +30,20 @@
 #include "model.h"
 #include "vertex.h"
 
+#include "view_byte.h"
+#include "view_slice.h"
+
 typedef struct model_glb_t {
-  String name;
-  Array verts;
-  Array indices;
-  vertex_format_t format;
+  slice_t version;
+  status_t status;
+  slice_t error;
+
+  view_slice_t extensions;
+  view_byte_t buffer;
+
+  Array buffer_views;
+  Array accessors;
+  Array meshes;
 } model_glb_t;
 
 // Resulting format can be either VF_UV_NORM or VF_UV_NORM_COLOR
