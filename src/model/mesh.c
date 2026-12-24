@@ -57,6 +57,23 @@ typedef struct Model_Internal_Mesh {
 
 } Model_Internal_Mesh;
 
+typedef struct Model_Internal2 {
+  struct _opaque_Model_2 pub;
+
+  String name;
+  File file;
+
+  byte* metadata_store;
+  
+  union {
+    GLuint buffers[2];
+    struct {
+      GLuint vbo; // buffer for verts
+      GLuint ebo; // buffer for indices/"elements"
+    };
+  };
+} Model_Internal2;
+
 ////////////////////////////////////////////////////////////////////////////////
 
 static void _model_build_obj_from_string(Model model, slice_t text) {
@@ -115,15 +132,182 @@ new_obj_cleanup:
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static void _model_build_glb_from_data(Model model, view_byte_t data) {
-  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
-  assert(mesh);
-  assert(mesh->type == MODEL_MESH);
+#define con_type model_mesh_t
+#define con_prefix mesh
+#define con_view_type view_mesh_t
+#include "span.h"
+#undef con_type
+#undef con_prefix
+#undef con_view_type
 
-  if (mesh->status != S_BUILDING) return;
+#define con_type model_primitive_t
+#define con_prefix prim
+#define con_view_type view_prim_t
+#include "span.h"
+#undef con_type
+#undef con_prefix
+#undef con_view_type
+
+static model_primitive_t _convert_glb_prim(
+  glb_primitive_t* glb_prim, Array accessors, Array buffer_views
+) {
+  model_primitive_t ret = { .mode = glb_prim->mode };
+
+  glb_accessor_t* accessor;
+  glb_buffer_view_t* buffer_view;
+
+  // for each vertex semantic, convert the offsets from the related attribute
+  for (index_t i = 0; i < VS_COUNT; ++i) {
+    if (glb_prim->attributes[i] < 0) continue; // unused attribute
+
+    accessor = arr_ref(accessors, glb_prim->attributes[i]);
+    buffer_view = arr_ref(buffer_views, accessor->buffer_view_index);
+
+    ret.vertex_count = accessor->count; // all attributes have the same count
+
+    ret.vertex_descriptor.attributes[i] = (vertex_attribute_t) {
+      .format = (short)accessor->component_type,
+      .offset = buffer_view->byte_offset_gl + accessor->byte_offset,
+      .stride = (short)accessor->byte_stride
+    };
+  }
+
+  // do the same for index buffer, which is optional and must have int type
+  if (glb_prim->indices >= 0) {
+    accessor = arr_ref(accessors, glb_prim->indices);
+    buffer_view = arr_ref(buffer_views, accessor->buffer_view_index);
+
+    ret.index_count = accessor->count;
+    ret.index_offset = buffer_view->byte_offset_gl + accessor->byte_offset;
+    ret.index_type = (uint)accessor->component_type;
+  }
+
+  return ret;
+}
+
+static void _model_build_glb_from_data(Model _model, view_byte_t data) {
+  Model_Internal_Mesh* model = (Model_Internal_Mesh*)_model;
+  assert(model);
+  assert(model->type == MODEL_MESH);
+
+  if (model->status != S_BUILDING) return;
 
   model_glb_t glb = file_load_glb(data);
-  UNUSED(glb);
+
+  if (glb.status != S_READY) {
+    model->status = S_ERROR;
+    goto new_glb_cleanup;
+  }
+
+  // calculate the required size of the shared buffers
+  index_t vbo_size = 0;
+  index_t ebo_size = 0;
+  glb_buffer_view_t* arr_foreach(buffer_view, glb.buffer_views) {
+    if (buffer_view->usage == GLB_VBO) {
+      vbo_size += buffer_view->byte_length;
+    }
+    else if (buffer_view->usage == GLB_EBO) {
+      ebo_size += buffer_view->byte_length;
+    }
+  }
+
+  // create shared GPU buffers for each of all vertex and element buffers
+  GLsizei buffer_object_count = 2;
+
+  if (vbo_size <= 0) {
+    model->status = S_ERROR;
+    goto new_glb_cleanup;
+  }
+
+  if (ebo_size <= 0) buffer_object_count = 1;
+
+  glGenBuffers(buffer_object_count, model->buffers);
+
+  glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
+  glBufferData(GL_ARRAY_BUFFER, vbo_size, NULL, GL_STATIC_DRAW);
+
+  GLintptr offset = 0;
+  arr_foreach(buffer_view, glb.buffer_views) {
+    if (buffer_view->usage == GLB_VBO) {
+      glBufferSubData(GL_ARRAY_BUFFER
+      , offset
+      , buffer_view->byte_length
+      , &glb.buffer.begin[buffer_view->byte_offset]
+      );
+      buffer_view->byte_offset_gl = offset;
+      offset += buffer_view->byte_length;
+    }
+  }
+
+  if (ebo_size > 0) {
+    glBindBuffer(GL_ARRAY_BUFFER, model->ebo);
+    glBufferData(GL_ARRAY_BUFFER, ebo_size, NULL, GL_STATIC_DRAW);
+
+    offset = 0;
+    arr_foreach(buffer_view, glb.buffer_views) {
+      if (buffer_view->usage == GLB_EBO) {
+        glBufferSubData(GL_ARRAY_BUFFER
+        , offset
+        , buffer_view->byte_length
+        , &glb.buffer.begin[buffer_view->byte_offset]
+        );
+        buffer_view->byte_offset_gl = offset;
+        offset += buffer_view->byte_length;
+      }
+    }
+  }
+
+  // count primitive and mesh metadata to determine additional space required
+  index_t store_size = 0;
+  index_t prim_count = 0;
+
+  glb_mesh_t* arr_foreach(mesh, glb.meshes) {
+    store_size += sizeof(model_mesh_t);
+    store_size += mesh->primitives->size * sizeof(model_primitive_t);
+    store_size += mesh->name.size;
+    prim_count += mesh->primitives->size;
+  }
+
+  byte* model_metadata = malloc(store_size + 1);
+  assert(model_metadata);
+
+  span_mesh_t meshes = {
+    .begin = (void*)model_metadata,
+    .end = (model_mesh_t*)model_metadata + glb.meshes->size
+  };
+  span_prim_t prims = {
+    .begin = (void*)meshes.end,
+    .end = (model_primitive_t*)meshes.end + prim_count
+  };
+  span_byte_t names = {
+    .begin = (void*)prims.end,
+    .end = model_metadata + store_size
+  };
+
+  // convert from GLB metadata formats to internal model format
+  model_mesh_t* current_mesh = meshes.begin;
+  model_primitive_t* current_prim = prims.begin;
+  index_t names_pos = 0;
+
+  arr_foreach(mesh, glb.meshes) {
+    current_mesh->name = slice_copy_to(mesh->name, names, &names_pos);
+
+    current_mesh->primitives =
+      span_prim(current_prim, mesh->primitives->size).view;
+
+    glb_primitive_t* arr_foreach(prim, mesh->primitives) {
+      *current_prim = _convert_glb_prim(prim, glb.accessors, glb.buffer_views);
+      ++current_prim;
+    }
+
+    ++current_mesh;
+  }
+
+  model->status = S_READY;
+
+new_glb_cleanup:
+
+  glb_cleanup(&glb);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

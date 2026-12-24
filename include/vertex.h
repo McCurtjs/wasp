@@ -34,6 +34,10 @@
 // Vertex descriptors
 ////////////////////////////////////////////////////////////////////////////////
 
+#define WASP_MAX_VERTEX_TEXCOORDS 4
+#define WASP_MAX_VERTEX_COLORS    2
+#define WASP_MAX_VERTEX_SKIN_SETS 2
+
 typedef enum vertex_format_t {
   VF_POS_ONLY,      // vertex_base_t
   VF_COLOR,         // vertex_color_t
@@ -41,22 +45,104 @@ typedef enum vertex_format_t {
   VF_UV_NORM,       // vertex_uv_norm_t
   VF_UV_NORM_COLOR, // vertex_uv_norm_color_t
   VF_SPRITES,       // vertex_sprites_t
-  VF_SUPPORTED_MAX
+  VF_SUPPORTED_MAX,
+
+  VF_UNUSED = 0,
+  VF_FLOAT1,
+  VF_FLOAT2,
+  VF_FLOAT3,
+  VF_FLOAT4,
+  VF_U8_1,
+  VF_U8_2,
+  VF_U8_3,
+  VF_U8_4,
+  VF_U8_1_NORM,
+  VF_U8_2_NORM,
+  VF_U8_3_NORM,
+  VF_U8_4_NORM,
+  VF_U16_1,
+  VF_U16_2,
+  VF_U16_3,
+  VF_U16_4,
+  VF_U16_1_NORM,
+  VF_U16_2_NORM,
+  VF_U16_3_NORM,
+  VF_U16_4_NORM,
 } vertex_format_t;
+
+typedef enum vertex_semantic_t {
+  VS_POSITION,
+  VS_NORMAL,
+  VS_TANGENT,
+  VS_TEXCOORD_0,
+  VS_TEXCOORD_1,
+  VS_TEXCOORD_2,
+  VS_TEXCOORD_3,
+  VS_COLOR_0,
+  VS_COLOR_1,
+  VS_JOINT_0,
+  VS_JOINT_1,
+  VS_WEIGHTS_0,
+  VS_WEIGHTS_1,
+  VS_COUNT
+} vertex_semantic_t;
+
+typedef struct vertex_attribute_t {
+  short   format;
+  short   stride;
+  index_t offset;
+} vertex_attribute_t;
+
+typedef struct vertex_descriptor_t {
+  union {
+    vertex_attribute_t attributes[VS_COUNT];
+    struct {
+      vertex_attribute_t position;
+      vertex_attribute_t normal;
+      vertex_attribute_t tangent;
+      vertex_attribute_t texcoord[WASP_MAX_VERTEX_TEXCOORDS];
+      vertex_attribute_t color[WASP_MAX_VERTEX_COLORS];
+      vertex_attribute_t joint[WASP_MAX_VERTEX_SKIN_SETS];
+      vertex_attribute_t weights[WASP_MAX_VERTEX_SKIN_SETS];
+    };
+  };
+} vertex_descriptor_t;
 
 typedef struct vertex_base_t {
   vec3  pos;
 } vertex_base_t;
+
+static const vertex_descriptor_t VD_POS_ONLY = {
+  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_base_t) }
+};
 
 typedef struct vertex_color_t {
   vec3  pos;
   vec3  color;
 } vertex_color_t;
 
+static const vertex_descriptor_t VD_COLOR = {
+  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_color_t) },
+  .color[0] = {
+    .format = VF_FLOAT3,
+    .offset = offsetof(vertex_color_t, color),
+    .stride = sizeof(vertex_color_t)
+  },
+};
+
 typedef struct vertex_uv_t {
   vec3  pos;
   vec2  uv;
 } vertex_uv_t;
+
+static const vertex_descriptor_t VD_UV = {
+  .position = {.format = VF_FLOAT3, .stride = sizeof(vertex_uv_t) },
+  .texcoord[0] = {
+    .format = VF_FLOAT2,
+    .offset = offsetof(vertex_uv_t, uv),
+    .stride = sizeof(vertex_uv_t)
+  },
+};
 
 typedef struct vertex_uv_norm_t {
   vec3  pos;
@@ -64,6 +150,25 @@ typedef struct vertex_uv_norm_t {
   vec3  norm;
   vec4  tangent;
 } vertex_uv_norm_t;
+
+static const vertex_descriptor_t VD_UV_NORM = {
+  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_uv_norm_t) },
+  .texcoord[0] = {
+    .format = VF_FLOAT2,
+    .offset = offsetof(vertex_uv_norm_t, uv),
+    .stride = sizeof(vertex_uv_norm_t)
+  },
+  .normal = {
+    .format = VF_FLOAT3,
+    .offset = offsetof(vertex_uv_norm_t, norm),
+    .stride = sizeof(vertex_uv_norm_t)
+  },
+  .tangent = {
+    .format = VF_FLOAT4,
+    .offset = offsetof(vertex_uv_norm_t, tangent),
+    .stride = sizeof(vertex_uv_norm_t) 
+  },
+};
 
 typedef struct vertex_uv_norm_color_t {
   vec3  pos;
@@ -73,6 +178,25 @@ typedef struct vertex_uv_norm_color_t {
   vec3  color;
 } vertex_uv_norm_color_t;
 
+static const vertex_descriptor_t VD_UV_NORM_COLOR = {
+  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_uv_norm_color_t) },
+  .texcoord[0] = {
+    .format = VF_FLOAT2,
+    .offset = offsetof(vertex_uv_norm_color_t, uv),
+    .stride = sizeof(vertex_uv_norm_color_t)
+  },
+  .normal = {
+    .format = VF_FLOAT3,
+    .offset = offsetof(vertex_uv_norm_color_t, norm),
+    .stride = sizeof(vertex_uv_norm_color_t)
+  },
+  .tangent = {
+    .format = VF_FLOAT4,
+    .offset = offsetof(vertex_uv_norm_color_t, tangent),
+    .stride = sizeof(vertex_uv_norm_color_t)
+  },
+};
+
 typedef struct vertex_sprites_t {
   vec2  pos;
   vec2  uv;
@@ -80,8 +204,29 @@ typedef struct vertex_sprites_t {
   vec3b color;
 } vertex_sprites_t;
 
+static const vertex_descriptor_t VD_SPRITES = {
+  .position = { .format = VF_FLOAT2, .stride = sizeof(vertex_sprites_t) },
+  .texcoord[0] = {
+    .format = VF_FLOAT2,
+    .offset = offsetof(vertex_sprites_t, uv),
+    .stride = sizeof(vertex_sprites_t)
+  },
+  .normal = {
+    .format = VF_FLOAT3,
+    .offset = offsetof(vertex_sprites_t, norm),
+    .stride = sizeof(vertex_sprites_t)
+  },
+  .color[0] = {
+    .format = VF_U8_3,
+    .offset = offsetof(vertex_sprites_t, color),
+    .stride = sizeof(vertex_sprites_t)
+  },
+};
+
 void    vertex_bind(vertex_format_t);
 index_t vertex_size(vertex_format_t);
 void    vertex_bind_as(vertex_format_t actual, vertex_format_t as);
+
+void    vertex_bind_desc(vertex_descriptor_t);
 
 #endif

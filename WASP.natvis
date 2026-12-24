@@ -1,4 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
 
+  <Type Name="view_prim_t">
+    <AlternativeType Name="span_prim_t"/>
+    <DisplayString>span&lt;prim&gt;[{(model_primitive_t*)end - (model_primitive_t*)begin}]</DisplayString>
+    <Expand HideRawView="true">
+      <Item Name="Size">(model_primitive_t*)end - (model_primitive_t*)begin</Item>
+      <ArrayItems>
+        <Size>(model_primitive_t*)end - (model_primitive_t*)begin</Size>
+        <ValuePointer>(model_primitive_t*)begin</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <Type Name="view_mesh_t">
+    <AlternativeType Name="span_mesh_t"/>
+    <DisplayString>span&lt;mesh&gt;[{(model_mesh_t*)end - (model_mesh_t*)begin}]</DisplayString>
+    <Expand HideRawView="true">
+      <Item Name="Size">(model_mesh_t*)end - (model_mesh_t*)begin</Item>
+      <ArrayItems>
+        <Size>(model_mesh_t*)end - (model_mesh_t*)begin</Size>
+        <ValuePointer>(model_mesh_t*)begin</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
 </AutoVisualizer>

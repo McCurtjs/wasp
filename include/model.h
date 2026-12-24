@@ -103,6 +103,40 @@ typedef struct _opaque_Model_t {
   };
 }* Model;
 
+typedef struct model_primitive_t {
+  CONST vertex_descriptor_t vertex_descriptor;
+  CONST index_t vertex_count;
+  CONST index_t index_count;
+  CONST index_t index_offset;
+  CONST uint index_type;
+  CONST uint mode;
+  CONST uint vao;
+} model_primitive_t;
+
+#define con_type model_primitive_t
+#define con_prefix prim
+#include "view.h"
+#undef con_type
+#undef con_prefix
+
+typedef struct model_mesh_t {
+  CONST slice_t name;
+  CONST view_prim_t primitives;
+} model_mesh_t;
+
+#define con_type model_mesh_t
+#define con_prefix mesh
+#include "view.h"
+#undef con_type
+#undef con_prefix
+
+typedef struct _opaque_Model_2 {
+  CONST model_type_t type;
+  CONST slice_t name;
+  CONST status_t status;
+  CONST view_mesh_t meshes;
+}* Model2;
+
 Model       model_new_primitive(model_type_t type);
 Model       model_new_sprites(vec2i dim);
 Model       model_new_grid(model_grid_param_t grid);
@@ -128,3 +162,12 @@ void        model_sprites_add(
               Model spr, vec2 pos, vec2 scale, index_t frame, bool mirror);
 
 #endif
+
+//
+// STEP 1: get the conversion from GLB to internal working over there -->
+// STEP 2: disable loading code entirely and make sure something still runs
+// STEP 3: replace old model with new format and descriptors
+// STEP 4: get old "primitives" to build and run with new setup
+// STEP 5: re-enable loading and get model rendering!
+//
+
