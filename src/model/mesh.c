@@ -25,9 +25,7 @@
 #define MCLIB_INTERNAL_IMPL
 #include "model.h"
 
-#include "gl.h"
-
-#include <stdlib.h>
+#include "model_internal.h"
 
 extern Array _new_models;
 
@@ -38,72 +36,34 @@ extern Array _new_models;
 #include "../loaders/obj.h"
 #include "../loaders/glb.h"
 
-typedef struct Model_Internal_Mesh {
-  MODEL_PROPS;
-
-  // Secrets
-
-  String name_internal;
-  File file;
-
-  union {
-    GLuint buffers[2];
-    struct {
-      GLuint vbo; // buffer for verts
-      GLuint ebo; // buffer for indices/"elements"
-    };
-  };
-  GLuint vao;
-
-} Model_Internal_Mesh;
-
-typedef struct Model_Internal2 {
-  struct _opaque_Model_2 pub;
-
-  String name;
-  File file;
-
-  byte* metadata_store;
-  
-  union {
-    GLuint buffers[2];
-    struct {
-      GLuint vbo; // buffer for verts
-      GLuint ebo; // buffer for indices/"elements"
-    };
-  };
-} Model_Internal2;
-
 ////////////////////////////////////////////////////////////////////////////////
 
-static void _model_build_obj_from_string(Model model, slice_t text) {
-  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
-  assert(mesh);
-  assert(mesh->type == MODEL_MESH);
+static void _model_build_obj_from_string(Model _model, slice_t text) {
+  Model_Internal* model = (Model_Internal*)_model;
+  assert(model);
 
-  if (mesh->status != S_BUILDING) return;
+  if (model->pub.status != S_BUILDING) return;
 
   model_obj_t obj = file_load_obj(text);
 
   if (!obj.verts || !obj.verts->size) {
     assert(0);
-    mesh->status = S_ERROR;
+    model->pub.status = S_ERROR;
     goto new_obj_cleanup;
   }
 
   if (obj.name == NULL) {
-    if (mesh->file)
-      obj.name = str_copy(str_between_last(mesh->file->name, "/", "."));
+    if (model->file)
+      obj.name = str_copy(str_between_last(model->file->name, "/", "."));
     else
       obj.name = str_copy("OBJ_Model");
   }
 
-  mesh->status = S_READY;
-  mesh->format = obj.format;
-  mesh->vert_count = obj.verts->size;
-  mesh->index_count = obj.indices->size;
-  mesh->name_internal = obj.name;
-  mesh->name = obj.name->slice;
+  model->pub.status = S_READY;
+  model->vert_count = obj.verts->size;
+  model->index_count = obj.indices->size;
+  model->name_internal = obj.name;
+  model->name = obj.name->slice;
 
   glGenBuffers(2, mesh->buffers);
 
@@ -420,8 +380,7 @@ Model model_new_load_glb(slice_t filename) {
 
 void _model_bind_mesh(const Model model) {
   Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
-  assert(mesh->type == MODEL_MESH);
-  assert(mesh->status == S_READY);
+  assert(mesh->pub.status == S_READY);
   assert(mesh->vbo);
   assert(mesh->ebo);
 

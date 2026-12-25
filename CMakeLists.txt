@@ -67,6 +67,7 @@ target_sources(Wasp PRIVATE
   src/wasp.c
   src/data/inline_primitives.h
   src/data/inline_shaders.h
+  src/model/model_internal.h
   src/model/grid.c
   src/model/mesh.c
   src/model/primitive.c
@@ -105,6 +106,7 @@ source_group("Source Files\\Model" src/model/.*\.c)
 source_group("Header Files\\Loaders" src/loaders/.*\.h)
 source_group("Header Files\\Inline" src/data/.*\.h)
 source_group("Header Files\\STB" lib/stb/.*\.h)
+source_group("Header Files\\Model" src/model/.*\.h)
 
 # Include Galogen library for OpenGL function loading
 add_library(Galogen)

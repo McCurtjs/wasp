@@ -1,7 +1,7 @@
 /*******************************************************************************
 * MIT License
 *
-* Copyright (c) 2025 Curtis McCoy
+* Copyright (c) 2026 Curtis McCoy
 *
 * Permission is hereby granted, free of charge, to any person obtaining a copy
 * of this software and associated documentation files (the "Software"), to deal
@@ -65,11 +65,6 @@ typedef enum model_type_t {
 // A grid is defined by the basis axes provided, along the index primary axes
 // if extent is 0, render only a unit axis gizmo
 // use a negative extent to scale the gizmo by the absolute value
-typedef struct model_grid_t {
-  const int extent;
-  const vec3 basis[3];
-  const byte primary[2];
-} model_grid_t;
 
 typedef struct model_grid_param_t {
   int extent;
@@ -77,31 +72,7 @@ typedef struct model_grid_param_t {
   byte primary[2];
 } model_grid_param_t;
 
-typedef struct model_box_t {
-  const vec3 dim;
-  const vec3i subdivs;
-} model_box_t;
 
-typedef struct model_sprites_t {
-  vec2i grid;
-} model_sprites_t;
-
-#define MODEL_PROPS                   \
-  CONST model_type_t    type;         \
-  CONST slice_t         name;         \
-  CONST status_t        status;       \
-  CONST vertex_format_t format;       \
-  CONST index_t         vert_count;   \
-  CONST index_t         index_count   //
-
-typedef struct _opaque_Model_t {
-  MODEL_PROPS;
-
-  union {
-    model_grid_t    grid;
-    model_sprites_t sprites;
-  };
-}* Model;
 
 typedef struct model_primitive_t {
   CONST vertex_descriptor_t vertex_descriptor;
@@ -130,12 +101,12 @@ typedef struct model_mesh_t {
 #undef con_type
 #undef con_prefix
 
-typedef struct _opaque_Model_2 {
+typedef struct _opaque_Model_t {
   CONST model_type_t type;
   CONST slice_t name;
   CONST status_t status;
   CONST view_mesh_t meshes;
-}* Model2;
+}* Model;
 
 Model       model_new_primitive(model_type_t type);
 Model       model_new_sprites(vec2i dim);

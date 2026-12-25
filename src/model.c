@@ -42,6 +42,7 @@ static void _model_render_instanced(const Model model, index_t count) {
   UNUSED(model);
   UNUSED(count);
 
+  /*
   if (model->index_count) {
     // indexed draw
     glDrawElementsInstanced
@@ -61,6 +62,7 @@ static void _model_render_instanced(const Model model, index_t count) {
     , (GLsizei)count
     );
   }
+  //*/
 }
 
 ////////////////////////////////////////////////////////////////////////////////
