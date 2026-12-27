@@ -22,19 +22,23 @@
 * SOFTWARE.
 */
 
-#include "model.h"
-
 #include "gl.h"
 
 #include "array.h"
 #include "str.h"
 
-static array_t _new_models_array = {
+#define MCLIB_INTERNAL_IMPL
+#include "model.h"
+#include "model/model_internal.h"
+
+static array_model_t _new_models_array = {
   .element_size = sizeof(Model)
 };
-static Array _loaded_models = NULL;
+static Array_model _loaded_models = NULL;
 
-Array _new_models = &_new_models_array;
+Array_model _new_models = &_new_models_array;
+
+const slice_t _default_mesh_name = slice_static("mesh");
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -137,31 +141,29 @@ static model_management_fns_t model_management_fns[MODEL_TYPES_COUNT] = {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void model_bind(const Model model) {
+void model_bind(const Model _model) {
+  Model_Internal* model = (Model_Internal*)_model;
+
   if (!model) {
     str_write("[Model.bind] Model is null");
     return;
   }
 
-  int model_type = model->type;
-  if (model_type < 0 || model_type >= MODEL_TYPES_COUNT) {
-    str_log("[Model.bind] Invalid model type: {}", model_type);
+  if (model->pub.status != S_READY) {
+    str_log("[Model.bind] Model not flagged as ready: {}", model->pub.name);
     return;
   }
 
-  if (model->status != S_READY) {
-    str_write("[Model.bind] Model not flagged as ready");
+  if (!model->vbo) {
+    str_log("[Model.bind] Model has no valid VBO: {}", model->pub.name);
     return;
   }
 
-  model_bind_fn_t* bind_fn = model_management_fns[model_type].bind;
+  glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
 
-  if (!bind_fn) {
-    str_log("[Model.bind] No binding function for model type: ", model_type);
-    return;
+  if (model->ebo) {
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->ebo);
   }
-
-  bind_fn(model);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -233,12 +235,11 @@ void model_render_instanced(const Model model, index_t count) {
 ////////////////////////////////////////////////////////////////////////////////
 
 void model_loading_manager(void) {
-  if (!_loaded_models) _loaded_models = arr_new(Model);
+  if (!_loaded_models) _loaded_models = arr_model_new();
 
   for (index_t i = 0; i < _new_models->size;) {
     Model model = (((Model*)_new_models->begin)[i]);
     assert(model);
-    assert(model->type >= 0 && model->type < MODEL_TYPES_COUNT);
 
     if (model->status != S_READY) {
       model_build_fn_t* build_fn = model_management_fns[model->type].build;
@@ -251,6 +252,7 @@ void model_loading_manager(void) {
       arr_remove_unstable(_new_models, i);
     }
     else if (model->status == S_FAILED) {
+      str_log("[Model.load] Failed to load model: {}", model->name);
       arr_remove_unstable(_new_models, i);
     }
     else {

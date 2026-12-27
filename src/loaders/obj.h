@@ -34,7 +34,7 @@ typedef struct model_obj_t {
   String name;
   Array verts;
   Array indices;
-  vertex_format_t format;
+  vertex_descriptor_t vertex_descriptor;
 } model_obj_t;
 
 // Resulting format can be either VF_UV_NORM or VF_UV_NORM_COLOR

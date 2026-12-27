@@ -33,15 +33,27 @@
 #include "str.h"
 #include "file.h"
 
+#define con_type model_mesh_t
+#define con_prefix mesh
+#define con_view_type view_mesh_t
+#include "span.h"
+#undef con_type
+#undef con_prefix
+#undef con_view_type
+
+#define con_type model_primitive_t
+#define con_prefix prim
+#define con_view_type view_prim_t
+#include "span.h"
+#undef con_type
+#undef con_prefix
+#undef con_view_type
+
 typedef enum model_storage_t {
   MODEL_STORAGE_NONE,
-  MODEL_STORAGE_READ_ONLY,
+  MODEL_STORAGE_ARENA,
   MODEL_STORAGE_EDITABLE
 } model_storage_t;
-
-typedef struct model_storage_arena_t {
-  int x;
-} model_storage_arena_t;
 
 typedef struct model_storage_editable_t {
   double y;
@@ -62,17 +74,36 @@ typedef struct Model_Internal {
   // internal storage for persistent objects
   String  name_internal;
   File    file;
-  byte*   storage_data;
 
   // optional storage info at the end of the struct
   model_storage_t storage_type;
   union {
-    model_storage_arena_t* storage_arena;
+    byte* storage_arena;
     model_storage_editable_t* storage_editable;
   };
 
 } Model_Internal;
 
-Model_Internal* model_new_base
+Model_Internal* model_new_base;
+
+#define con_type Model_Internal*
+#define con_prefix model
+#include "array.h"
+#undef con_type
+#undef con_prefix
+
+Array_model _new_models;
+
+const slice_t _default_mesh_name;
+
+typedef struct res_model_storage_arena_t {
+  byte* base;
+  span_mesh_t meshes;
+  span_prim_t prims;
+  span_byte_t strings;
+} res_model_storage_arena_t;
+
+res_model_storage_arena_t _model_gen_arena_storage(
+                            index_t meshes, index_t prims, index_t extra);
 
 #endif

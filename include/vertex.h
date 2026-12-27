@@ -48,10 +48,12 @@ typedef enum vertex_format_t {
   VF_SUPPORTED_MAX,
 
   VF_UNUSED = 0,
-  VF_FLOAT1,
-  VF_FLOAT2,
-  VF_FLOAT3,
-  VF_FLOAT4,
+
+  // Primary supported glTF2.0 formats
+  VF_FLOAT_1,
+  VF_FLOAT_2,
+  VF_FLOAT_3,
+  VF_FLOAT_4,
   VF_U8_1,
   VF_U8_2,
   VF_U8_3,
@@ -68,6 +70,34 @@ typedef enum vertex_format_t {
   VF_U16_2_NORM,
   VF_U16_3_NORM,
   VF_U16_4_NORM,
+
+  // Additional GL supported formats
+  VF_U32_1,
+  VF_U32_2,
+  VF_U32_3,
+  VF_U32_4,
+  VF_I8_1,
+  VF_I8_2,
+  VF_I8_3,
+  VF_I8_4,
+  VF_I8_1_NORM,
+  VF_I8_2_NORM,
+  VF_I8_3_NORM,
+  VF_I8_4_NORM,
+  VF_I16_1,
+  VF_I16_2,
+  VF_I16_3,
+  VF_I16_4,
+  VF_I16_1_NORM,
+  VF_I16_2_NORM,
+  VF_I16_3_NORM,
+  VF_I16_4_NORM,
+  VF_I32_1,
+  VF_I32_2,
+  VF_I32_3,
+  VF_I32_4,
+
+  VF_COUNT
 } vertex_format_t;
 
 typedef enum vertex_semantic_t {
@@ -88,8 +118,8 @@ typedef enum vertex_semantic_t {
 } vertex_semantic_t;
 
 typedef struct vertex_attribute_t {
-  short   format;
-  short   stride;
+  ushort  format;
+  ushort  stride;
   index_t offset;
 } vertex_attribute_t;
 
@@ -113,7 +143,7 @@ typedef struct vertex_base_t {
 } vertex_base_t;
 
 static const vertex_descriptor_t VD_POS_ONLY = {
-  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_base_t) }
+  .position = { .format = VF_FLOAT_3, .stride = sizeof(vertex_base_t) }
 };
 
 typedef struct vertex_color_t {
@@ -122,9 +152,9 @@ typedef struct vertex_color_t {
 } vertex_color_t;
 
 static const vertex_descriptor_t VD_COLOR = {
-  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_color_t) },
+  .position = { .format = VF_FLOAT_3, .stride = sizeof(vertex_color_t) },
   .color[0] = {
-    .format = VF_FLOAT3,
+    .format = VF_FLOAT_3,
     .offset = offsetof(vertex_color_t, color),
     .stride = sizeof(vertex_color_t)
   },
@@ -136,9 +166,9 @@ typedef struct vertex_uv_t {
 } vertex_uv_t;
 
 static const vertex_descriptor_t VD_UV = {
-  .position = {.format = VF_FLOAT3, .stride = sizeof(vertex_uv_t) },
+  .position = {.format = VF_FLOAT_3, .stride = sizeof(vertex_uv_t) },
   .texcoord[0] = {
-    .format = VF_FLOAT2,
+    .format = VF_FLOAT_2,
     .offset = offsetof(vertex_uv_t, uv),
     .stride = sizeof(vertex_uv_t)
   },
@@ -152,19 +182,19 @@ typedef struct vertex_uv_norm_t {
 } vertex_uv_norm_t;
 
 static const vertex_descriptor_t VD_UV_NORM = {
-  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_uv_norm_t) },
+  .position = { .format = VF_FLOAT_3, .stride = sizeof(vertex_uv_norm_t) },
   .texcoord[0] = {
-    .format = VF_FLOAT2,
+    .format = VF_FLOAT_2,
     .offset = offsetof(vertex_uv_norm_t, uv),
     .stride = sizeof(vertex_uv_norm_t)
   },
   .normal = {
-    .format = VF_FLOAT3,
+    .format = VF_FLOAT_3,
     .offset = offsetof(vertex_uv_norm_t, norm),
     .stride = sizeof(vertex_uv_norm_t)
   },
   .tangent = {
-    .format = VF_FLOAT4,
+    .format = VF_FLOAT_4,
     .offset = offsetof(vertex_uv_norm_t, tangent),
     .stride = sizeof(vertex_uv_norm_t) 
   },
@@ -179,20 +209,25 @@ typedef struct vertex_uv_norm_color_t {
 } vertex_uv_norm_color_t;
 
 static const vertex_descriptor_t VD_UV_NORM_COLOR = {
-  .position = { .format = VF_FLOAT3, .stride = sizeof(vertex_uv_norm_color_t) },
+  .position = { .format = VF_FLOAT_3, .stride = sizeof(vertex_uv_norm_color_t) },
   .texcoord[0] = {
-    .format = VF_FLOAT2,
+    .format = VF_FLOAT_2,
     .offset = offsetof(vertex_uv_norm_color_t, uv),
     .stride = sizeof(vertex_uv_norm_color_t)
   },
   .normal = {
-    .format = VF_FLOAT3,
+    .format = VF_FLOAT_3,
     .offset = offsetof(vertex_uv_norm_color_t, norm),
     .stride = sizeof(vertex_uv_norm_color_t)
   },
   .tangent = {
-    .format = VF_FLOAT4,
+    .format = VF_FLOAT_4,
     .offset = offsetof(vertex_uv_norm_color_t, tangent),
+    .stride = sizeof(vertex_uv_norm_color_t)
+  },
+  .color[0] = {
+    .format = VF_FLOAT_3,
+    .offset = offsetof(vertex_uv_norm_color_t, color),
     .stride = sizeof(vertex_uv_norm_color_t)
   },
 };
@@ -205,14 +240,14 @@ typedef struct vertex_sprites_t {
 } vertex_sprites_t;
 
 static const vertex_descriptor_t VD_SPRITES = {
-  .position = { .format = VF_FLOAT2, .stride = sizeof(vertex_sprites_t) },
+  .position = { .format = VF_FLOAT_2, .stride = sizeof(vertex_sprites_t) },
   .texcoord[0] = {
-    .format = VF_FLOAT2,
+    .format = VF_FLOAT_2,
     .offset = offsetof(vertex_sprites_t, uv),
     .stride = sizeof(vertex_sprites_t)
   },
   .normal = {
-    .format = VF_FLOAT3,
+    .format = VF_FLOAT_3,
     .offset = offsetof(vertex_sprites_t, norm),
     .stride = sizeof(vertex_sprites_t)
   },

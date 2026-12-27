@@ -43,7 +43,9 @@ typedef struct {
 } obj_face_elem_t;
 
 model_obj_t file_load_obj(slice_t text) {
-  model_obj_t model = { .format = VF_UV_NORM };
+  model_obj_t model = { 0 };
+
+  model.vertex_descriptor = VD_UV_NORM;
 
   Array verts = arr_new(obj_vertex_part_t);
   Array norms = arr_new(vec3);
@@ -77,7 +79,7 @@ model_obj_t file_load_obj(slice_t text) {
 
             // optional vertex color
             if (i != line.length) {
-              model.format = VF_UV_NORM_COLOR;
+              model.vertex_descriptor = VD_UV_NORM_COLOR;
               slice_to_float(slice_token_space(line, &i).token, &vert->color.r);
               slice_to_float(slice_token_space(line, &i).token, &vert->color.g);
               slice_to_float(slice_token_space(line, &i).token, &vert->color.b);
@@ -167,9 +169,9 @@ model_obj_t file_load_obj(slice_t text) {
 
   model.indices = arr_new_reserve(uint, faces->size);
 
-  switch (model.format) {
-    case VF_UV_NORM: model.verts = arr_new(vertex_uv_norm_t); break;
-    case VF_UV_NORM_COLOR: model.verts = arr_new(vertex_uv_norm_color_t); break;
+  switch (model.vertex_descriptor.color[0].format) {
+    case VF_UNUSED: model.verts = arr_new(vertex_uv_norm_t); break;
+    case VF_FLOAT3: model.verts = arr_new(vertex_uv_norm_color_t); break;
     default: assert(false); break;
   }
 

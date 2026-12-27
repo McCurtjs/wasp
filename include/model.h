@@ -102,12 +102,16 @@ typedef struct model_mesh_t {
 #undef con_prefix
 
 typedef struct _opaque_Model_t {
-  CONST model_type_t type;
-  CONST slice_t name;
-  CONST status_t status;
+  CONST slice_t     name;
+  CONST status_t    status;
+  CONST slice_t     error;
   CONST view_mesh_t meshes;
 }* Model;
 
+Model       model_new_cube(void);
+Model       model_new_cube_color(void);
+Model       model_new_frame(void);
+Model       model_new_particle(void);
 Model       model_new_primitive(model_type_t type);
 Model       model_new_sprites(vec2i dim);
 Model       model_new_grid(model_grid_param_t grid);

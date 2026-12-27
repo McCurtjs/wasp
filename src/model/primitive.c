@@ -24,6 +24,8 @@
 
 #define MCLIB_INTERNAL_IMPL
 #include "model.h"
+#include "model_internal.h"
+
 #include "str.h"
 
 #include "gl.h"
@@ -31,51 +33,51 @@
 #include <stdlib.h>
 #include <string.h> // memcpy
 
+
+
 // inlined static data declarations for model primitives
 #include "../data/inline_primitives.h"
-
-extern Array _new_models;
-
-////////////////////////////////////////////////////////////////////////////////
-// Primitives
-////////////////////////////////////////////////////////////////////////////////
-
-typedef struct Model_Internal_Primitive {
-  MODEL_PROPS;
-
-  // Hidden
-  GLuint vbo;
-  GLuint vao;
-} Model_Internal_Primitive;
 
 ////////////////////////////////////////////////////////////////////////////////
 // Basic 1x1x1 cube with UV, normals, and tangents
 ////////////////////////////////////////////////////////////////////////////////
 
-static Model _model_new_cube(void) {
+Model model_new_cube(void) {
   static slice_t _name_cube = slice_static("cube");
 
-  Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
+  Model_Internal* model = malloc(sizeof(Model_Internal));
   assert(model);
 
-  GLsizeiptr size = sizeof(primitive_cube_uv_norm);
-  GLuint vbo;
-  glGenBuffers(1, &vbo);
-  glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, size, primitive_cube_uv_norm, GL_STATIC_DRAW);
+  res_model_storage_arena_t storage = _model_gen_arena_storage(1, 1, 0);
 
-  *model = (Model_Internal_Primitive) {
-    .type = MODEL_CUBE,
-    .name = _name_cube,
-    .status = S_READY,
-    .format = VF_UV_NORM,
-    .vert_count = 36,
-    .index_count = 0,
-    .vbo = vbo,
-    .vao = 0,
+  *storage.prims.begin = (model_primitive_t) {
+    .vertex_count = 36,
+    .mode = GL_TRIANGLES,
+    .vertex_descriptor = VD_UV_NORM,
   };
 
-  arr_insert_back(_new_models, &model);
+  *storage.meshes.begin = (model_mesh_t) {
+    .name = _default_mesh_name,
+    .primitives = storage.prims.view,
+  };
+
+  *model = (Model_Internal) {
+    .pub = {
+      .name = _name_cube,
+      .status = S_READY,
+      .meshes = storage.meshes.view,
+    },
+    .storage_type = MODEL_STORAGE_ARENA,
+    .storage_arena = storage.base,
+  };
+
+  GLsizeiptr size = sizeof(primitive_cube_uv_norm);
+
+  glGenBuffers(1, &model->vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
+  glBufferData(GL_ARRAY_BUFFER, size, primitive_cube_uv_norm, GL_STATIC_DRAW);
+
+  arr_model_push_back(_new_models, model);
 
   return (Model)model;
 }
@@ -84,30 +86,42 @@ static Model _model_new_cube(void) {
 // Vertex-color sample cube
 ////////////////////////////////////////////////////////////////////////////////
 
-static Model _model_new_cube_color(void) {
+Model model_new_cube_color(void) {
   static slice_t _name_cube_color = slice_static("cube_color");
 
-  Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
 
-  GLsizeiptr size = sizeof(primitive_cube_color);
-  GLuint vbo;
-  glGenBuffers(1, &vbo);
-  glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, size, primitive_cube_color, GL_STATIC_DRAW);
+  res_model_storage_arena_t storage = _model_gen_arena_storage(1, 1, 0);
 
-  *model = (Model_Internal_Primitive){
-    .type = MODEL_CUBE_COLOR,
-    .name = _name_cube_color,
-    .status = S_READY,
-    .format = VF_COLOR,
-    .vert_count = 14,
-    .index_count = 0,
-    .vbo = vbo,
-    .vao = 0,
+  *storage.prims.begin = (model_primitive_t) {
+    .vertex_count = 14,
+    .mode = GL_TRIANGLE_STRIP,
+    .vertex_descriptor = VD_COLOR,
   };
 
-  arr_insert_back(_new_models, &model);
+  *storage.meshes.begin = (model_mesh_t) {
+    .name = _default_mesh_name,
+    .primitives = storage.prims.view,
+  };
+
+  *model = (Model_Internal){
+    .pub = {
+      .name = _name_cube_color,
+      .status = S_READY,
+      .meshes = storage.meshes.view,
+    },
+    .storage_type = MODEL_STORAGE_ARENA,
+    .storage_arena = storage.base,
+  };
+
+  GLsizeiptr size = sizeof(primitive_cube_color);
+
+  glGenBuffers(1, &model->vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
+  glBufferData(GL_ARRAY_BUFFER, size, primitive_cube_color, GL_STATIC_DRAW);
+
+  arr_model_push_back(_new_models, model);
 
   return (Model)model;
 }
@@ -116,11 +130,34 @@ static Model _model_new_cube_color(void) {
 // Single-triangle for full-screen rendering/deferred
 ////////////////////////////////////////////////////////////////////////////////
 
-static Model _model_new_frame(void) {
+Model model_new_frame(void) {
   static slice_t _name_frame = slice_static("frame");
 
-  Model_Internal_Primitive* model = malloc(sizeof(Model_Internal_Primitive));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
+
+  res_model_storage_arena_t storage = _model_gen_arena_storage(1, 1, 0);
+
+  *storage.prims.begin = (model_primitive_t) {
+    .vertex_count = 3,
+    .mode = GL_TRIANGLES,
+    .vertex_descriptor = VD_POS_ONLY,
+  };
+
+  *storage.meshes.begin = (model_mesh_t) {
+    .name = _default_mesh_name,
+    .primitives = storage.prims.view,
+  };
+
+  *model = (Model_Internal) {
+    .pub = {
+      .name = _name_frame,
+      .status = S_READY,
+      .meshes = storage.meshes.view,
+    },
+    .storage_type = MODEL_STORAGE_ARENA,
+    .storage_arena = storage.base,
+  };
 
   GLsizeiptr size = sizeof(primitive_frame);
   GLuint vbo;
@@ -128,18 +165,8 @@ static Model _model_new_frame(void) {
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferData(GL_ARRAY_BUFFER, size, primitive_frame, GL_STATIC_DRAW);
 
-  *model = (Model_Internal_Primitive) {
-    .type = MODEL_FRAME,
-    .name = _name_frame,
-    .status = S_READY,
-    .format = VF_POS_ONLY,
-    .vert_count = 3,
-    .index_count = 0,
-    .vbo = vbo,
-    .vao = 0,
-  };
-
   arr_insert_back(_new_models, &model);
+  arr_model_push_back(_new_models, model);
 
   return (Model)model;
 }
@@ -148,11 +175,34 @@ static Model _model_new_frame(void) {
 // Single-triangle for full-screen rendering/deferred
 ////////////////////////////////////////////////////////////////////////////////
 
-static Model _model_new_particle(void) {
+Model model_new_particle(void) {
   static slice_t _name_particle = slice_static("particle");
 
-  Model_Internal_Primitive* model = malloc(sizeof(*model));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
+
+  res_model_storage_arena_t storage = _model_gen_arena_storage(1, 1, 0);
+
+  *storage.prims.begin = (model_primitive_t) {
+    .vertex_count = 4,
+    .mode = GL_TRIANGLE_STRIP,
+    .vertex_descriptor = VD_UV,
+  };
+
+  *storage.meshes.begin = (model_mesh_t) {
+    .name = _default_mesh_name,
+    .primitives = storage.prims.view,
+  };
+
+  *model = (Model_Internal) {
+    .pub = {
+      .name = _name_particle,
+      .status = S_READY,
+      .meshes = storage.meshes.view,
+    },
+    .storage_type = MODEL_STORAGE_ARENA,
+    .storage_arena = storage.base
+  };
 
   GLsizeiptr size = sizeof(primitive_particle);
   GLuint vbo;
@@ -160,47 +210,9 @@ static Model _model_new_particle(void) {
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferData(GL_ARRAY_BUFFER, size, primitive_particle, GL_STATIC_DRAW);
 
-  *model = (Model_Internal_Primitive) {
-    .type = MODEL_PARTICLE,
-    .name = _name_particle,
-    .status = S_READY,
-    .format = VF_UV,
-    .vert_count = 4,
-    .index_count = 0,
-    .vbo = vbo,
-    .vao = 0,
-  };
-
   arr_insert_back(_new_models, &model);
 
   return (Model)model;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Joint new basic primitive function
-////////////////////////////////////////////////////////////////////////////////
-
-Model model_new_primitive(model_type_t type) {
-  switch (type) {
-
-    case MODEL_CUBE:
-      return _model_new_cube();
-
-    case MODEL_CUBE_COLOR:
-      return _model_new_cube_color();
-
-    case MODEL_FRAME:
-      return _model_new_frame();
-
-    case MODEL_PARTICLE:
-      return _model_new_particle();
-
-    default:
-      str_log("[Model.new_primitive] Not a primitive type: {}", (int)type);
-      assert(0);
-      break;
-  }
-  return NULL;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -226,6 +238,7 @@ void _model_bind_primitive(Model model) {
 // Primitive and basic render functions
 ////////////////////////////////////////////////////////////////////////////////
 
+/*
 void _model_render_prim(Model model) {
   Model_Internal_Primitive* prim = (Model_Internal_Primitive*)model;
   assert(prim);
@@ -286,3 +299,4 @@ void _model_render_prim_strip_inst(Model model, index_t count) {
     GL_TRIANGLE_STRIP, 0, (GLsizei)prim->vert_count, (GLsizei)count
   );
 }
+//*/

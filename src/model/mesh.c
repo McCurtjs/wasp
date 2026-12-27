@@ -24,10 +24,9 @@
 
 #define MCLIB_INTERNAL_IMPL
 #include "model.h"
-
 #include "model_internal.h"
 
-extern Array _new_models;
+#include <stdlib.h>
 
 ////////////////////////////////////////////////////////////////////////////////
 // Models loaded from files
@@ -52,29 +51,66 @@ static void _model_build_obj_from_string(Model _model, slice_t text) {
     goto new_obj_cleanup;
   }
 
-  if (obj.name == NULL) {
-    if (model->file)
-      obj.name = str_copy(str_between_last(model->file->name, "/", "."));
-    else
-      obj.name = str_copy("OBJ_Model");
-  }
+  // the model name itself is based on the file
+  String model_name = NULL;
+  if (model->file)
+    model_name = str_copy(str_between_last(model->file->name, "/", "."));
+  else
+    model_name = str_copy("OBJ_Model");
 
+  // the mesh name is based on the "o" tag. Default mesh name if tag is missing
+  slice_t mesh_name = S("mesh");
+  if (obj.name)
+    mesh_name = obj.name->slice;
+
+  // allocate a block big enough for the combined mesh/prim/mesh_name data
+  size_t structure_size =
+    sizeof(model_mesh_t) + sizeof(model_primitive_t) + mesh_name.size;
+
+  model->storage_arena = malloc(structure_size);
+  assert(model->storage_arena);
+
+  model_mesh_t* mesh = (model_mesh_t*)model->storage_arena;
+  model_primitive_t* prim = (model_primitive_t*)(mesh + 1);
+
+  *prim = (model_primitive_t){ 0 };
+
+  model->pub.name = mesh_name;
   model->pub.status = S_READY;
-  model->vert_count = obj.verts->size;
-  model->index_count = obj.indices->size;
-  model->name_internal = obj.name;
-  model->name = obj.name->slice;
+  model->pub.meshes = view_mesh(mesh, 1);
 
-  glGenBuffers(2, mesh->buffers);
+  *mesh = (model_mesh_t) {
+    .name = model->pub.name,
+    .primitives = view_prim(prim, 1),
+  };
 
-  glBindBuffer(GL_ARRAY_BUFFER, mesh->vbo);
+  *prim = (model_primitive_t) {
+    .vertex_descriptor = obj.vertex_descriptor,
+    .vertex_count = obj.verts->size,
+    .index_count = obj.verts->size,
+    .index_type = GL_UNSIGNED_INT,
+    .mode = GL_TRIANGLES,
+  };
+
+  span_byte_t mesh_name_span =
+    span_byte((byte*)(mesh->primitives.end), mesh_name.size);
+
+  mesh->name = slice_copy_to(mesh_name, mesh_name_span, NULL);
+
+  // TODO: at this point, we should copy or take ownership of the data from the
+  //    buffers for a "read only" or "editable" storage mode if that's set.
+
+  // Generate and copy over OpenGL buffers
+  glGenBuffers(2, model->buffers);
+
+  glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
   glBufferData(GL_ARRAY_BUFFER
   , obj.verts->size_bytes
   , obj.verts->begin
   , GL_STATIC_DRAW
   );
 
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ebo);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->ebo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER
   , obj.indices->size_bytes
   , obj.indices->begin
@@ -88,25 +124,10 @@ new_obj_cleanup:
 
   arr_delete(&obj.verts);
   arr_delete(&obj.indices);
+  str_delete(&obj.name);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-
-#define con_type model_mesh_t
-#define con_prefix mesh
-#define con_view_type view_mesh_t
-#include "span.h"
-#undef con_type
-#undef con_prefix
-#undef con_view_type
-
-#define con_type model_primitive_t
-#define con_prefix prim
-#define con_view_type view_prim_t
-#include "span.h"
-#undef con_type
-#undef con_prefix
-#undef con_view_type
 
 static model_primitive_t _convert_glb_prim(
   glb_primitive_t* glb_prim, Array accessors, Array buffer_views
@@ -145,18 +166,39 @@ static model_primitive_t _convert_glb_prim(
   return ret;
 }
 
-static void _model_build_glb_from_data(Model _model, view_byte_t data) {
-  Model_Internal_Mesh* model = (Model_Internal_Mesh*)_model;
-  assert(model);
-  assert(model->type == MODEL_MESH);
+res_model_storage_arena_t _model_gen_arena_storage(
+  index_t meshes, index_t prims, index_t strings
+) {
 
-  if (model->status != S_BUILDING) return;
+  res_model_storage_arena_t ret;
+
+  ret.base = malloc
+  ( sizeof(model_mesh_t) * meshes
+  + sizeof(model_primitive_t) * prims
+  + strings
+  );
+  assert(ret.base);
+
+  ret.meshes = span_mesh((void*)ret.base, meshes);
+  ret.prims = span_prim((void*)ret.meshes.end, prims);
+  ret.strings = span_byte((void*)ret.prims.end, strings);
+
+  return ret;
+}
+
+static void _model_build_glb_from_data(Model _model, view_byte_t data) {
+  Model_Internal* model = (Model_Internal*)_model;
+  assert(model);
+
+  if (model->pub.status != S_BUILDING) return;
 
   model_glb_t glb = file_load_glb(data);
 
   if (glb.status != S_READY) {
-    model->status = S_ERROR;
-    goto new_glb_cleanup;
+    model->pub.status = S_ERROR;
+    model->pub.error = glb.error;
+    glb_cleanup(&glb);
+    return;
   }
 
   // calculate the required size of the shared buffers
@@ -175,8 +217,10 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
   GLsizei buffer_object_count = 2;
 
   if (vbo_size <= 0) {
-    model->status = S_ERROR;
-    goto new_glb_cleanup;
+    model->pub.status = S_ERROR;
+    model->pub.error = S("[Model.build] Final vertex count is zero (GLB)");
+    glb_cleanup(&glb);
+    return;
   }
 
   if (ebo_size <= 0) buffer_object_count = 1;
@@ -218,42 +262,25 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
   }
 
   // count primitive and mesh metadata to determine additional space required
-  index_t store_size = 0;
+  index_t mesh_count = glb.meshes->size;
   index_t prim_count = 0;
-
+  index_t strings_size = 0;
   glb_mesh_t* arr_foreach(mesh, glb.meshes) {
-    store_size += sizeof(model_mesh_t);
-    store_size += mesh->primitives->size * sizeof(model_primitive_t);
-    store_size += mesh->name.size;
     prim_count += mesh->primitives->size;
+    strings_size += mesh->name.size;
   }
 
-  byte* model_metadata = malloc(store_size + 1);
-  assert(model_metadata);
-
-  span_mesh_t meshes = {
-    .begin = (void*)model_metadata,
-    .end = (model_mesh_t*)model_metadata + glb.meshes->size
-  };
-  span_prim_t prims = {
-    .begin = (void*)meshes.end,
-    .end = (model_primitive_t*)meshes.end + prim_count
-  };
-  span_byte_t names = {
-    .begin = (void*)prims.end,
-    .end = model_metadata + store_size
-  };
+  res_model_storage_arena_t storage =
+    _model_gen_arena_storage(mesh_count, prim_count, strings_size);
 
   // convert from GLB metadata formats to internal model format
-  model_mesh_t* current_mesh = meshes.begin;
-  model_primitive_t* current_prim = prims.begin;
+  model_mesh_t* current_mesh = storage.meshes.begin;
+  model_primitive_t* current_prim = storage.prims.begin;
   index_t names_pos = 0;
 
   arr_foreach(mesh, glb.meshes) {
-    current_mesh->name = slice_copy_to(mesh->name, names, &names_pos);
-
-    current_mesh->primitives =
-      span_prim(current_prim, mesh->primitives->size).view;
+    current_mesh->name = slice_copy_to(mesh->name, storage.strings, &names_pos);
+    current_mesh->primitives = view_prim(current_prim, mesh->primitives->size);
 
     glb_primitive_t* arr_foreach(prim, mesh->primitives) {
       *current_prim = _convert_glb_prim(prim, glb.accessors, glb.buffer_views);
@@ -263,7 +290,7 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
     ++current_mesh;
   }
 
-  model->status = S_READY;
+  model->pub.status = S_READY;
 
 new_glb_cleanup:
 
@@ -272,37 +299,38 @@ new_glb_cleanup:
 
 ////////////////////////////////////////////////////////////////////////////////
 
-void _model_build_mesh(Model model) {
-  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
-  assert(mesh);
-  assert(mesh->type == MODEL_MESH);
+void _model_build_mesh(Model _model) {
+  Model_Internal* model = (Model_Internal*)_model;
+  assert(model);
 
   // should be loading, could also have failed
-  if (mesh->status != S_LOADING) return;
-  assert(mesh->file);
+  if (model->pub.status != S_LOADING) return;
+  assert(model->file);
 
-  if (mesh->file->status == S_READY) {
-    mesh->status = S_BUILDING;
+  if (model->file->status == S_READY) {
+    model->pub.status = S_BUILDING;
   }
-  else if (mesh->file->status == S_FAILED) {
-    mesh->status = S_FAILED;
-    str_log("[Model.build] File could not be opened: {}", mesh->file->name);
-    file_delete(&mesh->file);
+  else if (model->file->status == S_FAILED) {
+    model->pub.status = S_FAILED;
+    str_log("[Model.build] File could not be opened: {}", model->file->name);
+    file_delete(&model->file);
+    return;
   }
 
-  if (mesh->status != S_BUILDING) return;
+  if (model->pub.status != S_BUILDING) return;
 
-  str_log("[Model.build] Building model from file: {}", mesh->file->name);
+  str_log("[Model.build] Building model from file: {}", model->file->name);
 
-  if (slice_ends_with(mesh->file->name, S(".obj"))) {
-    _model_build_obj_from_string(model, mesh->file->slice);
+  if (slice_ends_with(model->file->name, S(".obj"))) {
+    _model_build_obj_from_string(model, model->file->slice);
   }
-  else if (slice_ends_with(mesh->file->name, S(".glb"))) {
-    _model_build_glb_from_data(model, mesh->file->data);
+  else if (slice_ends_with(model->file->name, S(".glb"))) {
+    _model_build_glb_from_data(model, model->file->data);
   }
   else {
-    str_log("[Model.build] Unsupported file type: {}", mesh->file->name);
-    mesh->status = S_ERROR;
+    str_log("[Model.build] Unsupported file type: {}", model->file->name);
+    model->pub.error = S("[Model.build] Unsupported file type");
+    model->pub.status = S_ERROR;
   }
 }
 
@@ -313,15 +341,16 @@ void _model_build_mesh(Model model) {
 Model model_new_load_obj(slice_t filename) {
   assert(!slice_is_empty(filename));
 
-  Model_Internal_Mesh* model = malloc(sizeof(*model));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
 
   str_log("[Model.new.obj] Loading from file: {}", filename);
 
-  *model = (Model_Internal_Mesh) {
-  .type = MODEL_MESH,
-  .status = S_LOADING,
-  .file = file_new(filename, FM_READ),
+  *model = (Model_Internal) {
+    .pub = {
+      .status = S_LOADING,
+    },
+    .file = file_new(filename, FM_READ),
   };
 
   arr_insert_back(_new_models, &model);
@@ -334,21 +363,22 @@ Model model_new_load_obj(slice_t filename) {
 Model model_new_from_obj(slice_t obj_text) {
   assert(slice_is_valid(obj_text));
 
-  Model_Internal_Mesh* model = malloc(sizeof(*model));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
 
   str_write("[Model.new.obj] Loading from text...");
 
-  *model = (Model_Internal_Mesh){
-  .type = MODEL_MESH,
-  .status = S_BUILDING,
+  *model = (Model_Internal) {
+    .pub = {
+      .status = S_BUILDING,
+    },
   };
 
-  arr_insert_back(_new_models, &model);
+  arr_model_insert_back(_new_models, &model);
 
   _model_build_obj_from_string((Model)model, obj_text);
 
-  str_log("[Model.new] Loaded model: {}", model->name);
+  str_log("[Model.new] Loaded model: {}", model->pub.name);
 
   return (Model)model;
 }
@@ -358,18 +388,19 @@ Model model_new_from_obj(slice_t obj_text) {
 Model model_new_load_glb(slice_t filename) {
   assert(!slice_is_empty(filename));
 
-  Model_Internal_Mesh* model = malloc(sizeof(*model));
+  Model_Internal* model = malloc(sizeof(*model));
   assert(model);
 
   str_log("[Model.new.glb] Loading from file: {}", filename);
 
-  *model = (Model_Internal_Mesh) {
-  .type = MODEL_MESH,
-  .status = S_LOADING,
-  .file = file_new(filename, FM_READ),
+  *model = (Model_Internal) {
+    .pub = {
+      .status = S_LOADING,
+    },
+    .file = file_new(filename, FM_READ),
   };
 
-  arr_insert_back(_new_models, &model);
+  arr_model_insert_back(_new_models, &model);
 
   return (Model)model;
 }
@@ -378,8 +409,10 @@ Model model_new_load_glb(slice_t filename) {
 // Binding and rendering
 ////////////////////////////////////////////////////////////////////////////////
 
+/*
+
 void _model_bind_mesh(const Model model) {
-  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
+  Model_Internal* mesh = (Model_Internal*)model;
   assert(mesh->pub.status == S_READY);
   assert(mesh->vbo);
   assert(mesh->ebo);
@@ -392,7 +425,7 @@ void _model_bind_mesh(const Model model) {
 ////////////////////////////////////////////////////////////////////////////////
 
 void _model_render_mesh(Model model) {
-  Model_Internal_Mesh* mesh = (Model_Internal_Mesh*)model;
+  Model_Internal* mesh = (Model_Internal*)model;
   assert(mesh->type == MODEL_MESH);
   assert(mesh->status == S_READY);
   assert(mesh->index_count);
@@ -417,3 +450,5 @@ void _model_render_mesh(Model model) {
 
   glBindVertexArray(0);
 }
+
+//*/
