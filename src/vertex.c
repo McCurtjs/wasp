@@ -40,19 +40,6 @@
 # pragma warning ( disable : 33010 )
 #endif
 
-typedef struct vert_format_desc_t {
-  int size;
-} vert_format_desc_t;
-
-static const vert_format_desc_t _vert_format[VF_SUPPORTED_MAX] = {
-  { sizeof(vertex_base_t) },
-  { sizeof(vertex_color_t) },
-  { sizeof(vertex_uv_t) },
-  { sizeof(vertex_uv_norm_t) },
-  { sizeof(vertex_uv_norm_color_t) },
-  { sizeof(vertex_sprites_t) }
-};
-
 #define SLOT_POS  0 // v3f Vertex position
 #define SLOT_UV   1 // v2f UV coordinate
 #define SLOT_NORM 2 // v3f Vertex normal
@@ -131,127 +118,22 @@ static const vertex_format_info_t _vertex_format[VF_COUNT] = {
   [VF_I32_4]      = { 4,        GL_INT,             false },
 };
 
-static inline void _vertex_bind_base(vertex_format_t format) {
-  const vertex_base_t* base = NULL;
-  const GLsizei stride = _vert_format[format].size;
-  GLint channels = format == VF_SPRITES ? v2floats : v3floats;
-
-  glEnableVertexAttribArray(SLOT_POS);
-  glVertexAttribPointer(
-    SLOT_POS, channels, GL_FLOAT, false, stride, &base->pos
-  );
-}
-
-static inline void _vertex_bind_color(void) {
-  const vertex_color_t* base = NULL;
-  const GLsizei stride = sizeof(*base);
-
-  glEnableVertexAttribArray(SLOT_TINT);
-  glVertexAttribPointer(
-    SLOT_TINT, v3floats, GL_FLOAT, false, stride, &base->color
-  );
-}
-
-static inline void _vertex_bind_uv(void) {
-  const vertex_uv_t* base = NULL;
-  const GLsizei stride = sizeof(*base);
-
-  glEnableVertexAttribArray(SLOT_UV);
-  glVertexAttribPointer(
-    SLOT_UV, v2floats, GL_FLOAT, false, stride, &base->uv
-  );
-}
-
-static inline void _vertex_bind_uv_norm(void) {
-  const vertex_uv_norm_t* base = NULL;
-  const GLsizei stride = sizeof(*base);
-
-  glEnableVertexAttribArray(SLOT_UV);
-  glVertexAttribPointer(
-    SLOT_UV, v2floats, GL_FLOAT, false, stride, &base->uv
-  );
-
-  glEnableVertexAttribArray(SLOT_NORM);
-  glVertexAttribPointer(
-    SLOT_NORM, v3floats, GL_FLOAT, false, stride, &base->norm
-  );
-
-  glEnableVertexAttribArray(SLOT_TANG);
-  glVertexAttribPointer(
-    SLOT_TANG, v4floats, GL_FLOAT, false, stride, &base->tangent
-  );
-}
-
-static inline void _vertex_bind_uv_norm_color(void) {
-  const vertex_uv_norm_color_t* base = NULL;
-  const GLsizei stride = sizeof(*base);
-
-  glEnableVertexAttribArray(SLOT_UV);
-  glVertexAttribPointer(
-    SLOT_UV, v2floats, GL_FLOAT, false, stride, &base->uv
-  );
-
-  glEnableVertexAttribArray(SLOT_NORM);
-  glVertexAttribPointer(
-    SLOT_NORM, v3floats, GL_FLOAT, false, stride, &base->norm
-  );
-
-  glEnableVertexAttribArray(SLOT_TANG);
-  glVertexAttribPointer(
-    SLOT_TANG, v4floats, GL_FLOAT, false, stride, &base->tangent
-  );
-
-  glEnableVertexAttribArray(SLOT_TINT);
-  glVertexAttribPointer(
-    SLOT_TINT, v3floats, GL_FLOAT, false, stride, &base->color
-  );
-}
-
-static inline void _vertex_bind_sprites(void) {
-  const vertex_sprites_t* base = NULL;
-  const GLsizei stride = sizeof(*base);
-
-  glEnableVertexAttribArray(SLOT_POS);
-  glVertexAttribPointer(
-    SLOT_POS, v2floats, GL_FLOAT, false, stride, &base->pos
-  );
-
-  glEnableVertexAttribArray(SLOT_UV);
-  glVertexAttribPointer(
-    SLOT_UV, v2floats, GL_FLOAT, false, stride, &base->uv
-  );
-
-  glEnableVertexAttribArray(SLOT_NORM);
-  glVertexAttribPointer(
-    SLOT_NORM, v3floats, GL_FLOAT, false, stride, &base->norm
-  );
-
-  glEnableVertexAttribArray(SLOT_TINT);
-  glVertexAttribPointer(
-    SLOT_TINT, b3bytes, GL_UNSIGNED_BYTE, false, stride, &base->color
-  );
-}
-
-void vertex_bind(vertex_format_t format) {
-  assert(format >= 0 && format < VF_SUPPORTED_MAX);
-
-  // Every vertex format binds the position in slot 0
-  _vertex_bind_base(format);
-
-  switch (format) {
-    case VF_POS_ONLY:                                     break;
-    case VF_COLOR:          _vertex_bind_color();         break;
-    case VF_UV:             _vertex_bind_uv();            break;
-    case VF_UV_NORM:        _vertex_bind_uv_norm();       break;
-    case VF_UV_NORM_COLOR:  _vertex_bind_uv_norm_color(); break;
-    case VF_SPRITES:        _vertex_bind_sprites();       break;
-    default:                assert(false);                break;
+ushort vertex_format_from_attributes(int type, int count, bool normalized) {
+  for (ushort i = 0; i < VF_COUNT; ++i) {
+    const vertex_format_info_t* format = &_vertex_format[i];
+    if (format->component_count == count
+    &&  format->type == type
+    &&  format->normalized == normalized
+    ) {
+      return i;
+    }
   }
+  return VF_UNUSED;
 }
 
-void vertex_bind_desc(vertex_descriptor_t desc) {
+void vertex_bind(vertex_descriptor_t descriptor) {
   for (index_t i = 0; i < VS_COUNT; ++i) {
-    short format = desc.attributes[i].format;
+    short format = descriptor.attributes[i].format;
     if (format == VF_UNUSED) continue;
 
     glEnableVertexAttribArray(_shader_slots[i]);
@@ -260,13 +142,8 @@ void vertex_bind_desc(vertex_descriptor_t desc) {
       _vertex_format[format].component_count,
       _vertex_format[format].type,
       _vertex_format[format].normalized,
-      desc.attributes[i].stride,
-      (void*)desc.attributes[i].offset
+      descriptor.attributes[i].stride,
+      (void*)descriptor.attributes[i].offset
     );
   }
-}
-
-index_t vertex_size(vertex_format_t format) {
-  assert(format >= 0 && format < VF_SUPPORTED_MAX);
-  return _vert_format[format].size;
 }

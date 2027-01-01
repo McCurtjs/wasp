@@ -53,7 +53,7 @@ static void _attribute_bind_transform(attribute_format_t f, Shader s) {
   const attribute_base_t* base = NULL;
   const GLsizei stride = _attrib_format[f].size;
 
-  GLuint i = shader_attribute_loc(s, "model_matrix");
+  GLint i = shader_attribute_loc(s, "model_matrix");
   if (i < 0) return;
 
   glEnableVertexAttribArray(i);
@@ -149,12 +149,12 @@ void attribute_bind(attribute_format_t format, Shader s) {
   if (format == AF_NONE) return;
 
   switch (format) {
-    case AF_TRANSFORM_ONLY:                                     break;
-    case AF_TINT:           _attribute_bind_tint(s);            break;
-    case AF_MATERIAL:       _attribute_bind_material(s);        break;
-    case AF_MATERIAL_TINT:  _attribute_bind_material_tint(s);   break;
-    case AF_PARTICLE_POINT: _attribute_bind_particle_point(s);  break;
-    default:                assert(false);                      break;
+    case AF_TRANSFORM_ONLY: _attribute_bind_transform(format, s); break;
+    case AF_TINT:           _attribute_bind_tint(s);              break;
+    case AF_MATERIAL:       _attribute_bind_material(s);          break;
+    case AF_MATERIAL_TINT:  _attribute_bind_material_tint(s);     break;
+    case AF_PARTICLE_POINT: _attribute_bind_particle_point(s);    break;
+    default:                assert(false);                        break;
   }
 }
 

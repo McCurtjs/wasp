@@ -52,11 +52,9 @@ static void _model_build_obj_from_string(Model _model, slice_t text) {
   }
 
   // the model name itself is based on the file
-  String model_name = NULL;
+  slice_t model_name = S("OBJ_Model");
   if (model->file)
-    model_name = str_copy(str_between_last(model->file->name, "/", "."));
-  else
-    model_name = str_copy("OBJ_Model");
+    model_name = str_between_last(model->file->name, "/", ".");
 
   // the mesh name is based on the "o" tag. Default mesh name if tag is missing
   slice_t mesh_name = S("mesh");
@@ -64,38 +62,29 @@ static void _model_build_obj_from_string(Model _model, slice_t text) {
     mesh_name = obj.name->slice;
 
   // allocate a block big enough for the combined mesh/prim/mesh_name data
-  size_t structure_size =
-    sizeof(model_mesh_t) + sizeof(model_primitive_t) + mesh_name.size;
+  res_model_storage_arena_t storage = _model_gen_arena_storage(
+    1, 1, model_name.size + mesh_name.size
+  );
 
-  model->storage_arena = malloc(structure_size);
-  assert(model->storage_arena);
+  index_t names_pos = 0;
+  model->storage_type = MODEL_STORAGE_ARENA;
+  model->storage_arena = storage.base;
+  model->pub.meshes = storage.meshes.view;
+  model->pub.primitives = storage.prims.view;
+  model->pub.name = slice_copy_to(model_name, storage.strings, &names_pos);
 
-  model_mesh_t* mesh = (model_mesh_t*)model->storage_arena;
-  model_primitive_t* prim = (model_primitive_t*)(mesh + 1);
-
-  *prim = (model_primitive_t){ 0 };
-
-  model->pub.name = mesh_name;
-  model->pub.status = S_READY;
-  model->pub.meshes = view_mesh(mesh, 1);
-
-  *mesh = (model_mesh_t) {
-    .name = model->pub.name,
-    .primitives = view_prim(prim, 1),
+  *storage.meshes.begin = (model_mesh_t) {
+    .name = slice_copy_to(mesh_name, storage.strings, &names_pos),
+    .primitives = storage.prims.view,
   };
 
-  *prim = (model_primitive_t) {
+  *storage.prims.begin = (model_primitive_t) {
     .vertex_descriptor = obj.vertex_descriptor,
     .vertex_count = obj.verts->size,
     .index_count = obj.verts->size,
     .index_type = GL_UNSIGNED_INT,
     .mode = GL_TRIANGLES,
   };
-
-  span_byte_t mesh_name_span =
-    span_byte((byte*)(mesh->primitives.end), mesh_name.size);
-
-  mesh->name = slice_copy_to(mesh_name, mesh_name_span, NULL);
 
   // TODO: at this point, we should copy or take ownership of the data from the
   //    buffers for a "read only" or "editable" storage mode if that's set.
@@ -119,6 +108,8 @@ static void _model_build_obj_from_string(Model _model, slice_t text) {
 
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+  model->pub.status = S_READY;
 
 new_obj_cleanup:
 
@@ -147,7 +138,9 @@ static model_primitive_t _convert_glb_prim(
     ret.vertex_count = accessor->count; // all attributes have the same count
 
     ret.vertex_descriptor.attributes[i] = (vertex_attribute_t) {
-      .format = (short)accessor->component_type,
+      .format = vertex_format_from_attributes(
+        accessor->type, accessor->component_count, accessor->is_normalized
+      ),
       .offset = buffer_view->byte_offset_gl + accessor->byte_offset,
       .stride = (short)accessor->byte_stride
     };
@@ -166,15 +159,16 @@ static model_primitive_t _convert_glb_prim(
   return ret;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 res_model_storage_arena_t _model_gen_arena_storage(
   index_t meshes, index_t prims, index_t strings
 ) {
-
   res_model_storage_arena_t ret;
 
   ret.base = malloc
-  ( sizeof(model_mesh_t) * meshes
-  + sizeof(model_primitive_t) * prims
+  ( meshes * sizeof(model_mesh_t)
+  + prims * sizeof(model_primitive_t)
   + strings
   );
   assert(ret.base);
@@ -184,6 +178,16 @@ res_model_storage_arena_t _model_gen_arena_storage(
   ret.strings = span_byte((void*)ret.prims.end, strings);
 
   return ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+static inline index_t align_4(index_t n) {
+  return (n + 3) & ~(index_t)3;
+}
+
+static inline index_t align_8(index_t n) {
+  return (n + 7) & ~(index_t)7;
 }
 
 static void _model_build_glb_from_data(Model _model, view_byte_t data) {
@@ -201,15 +205,22 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
     return;
   }
 
+  // the model name itself is based on the file
+  slice_t model_name = S("GLB_Model");
+  if (model->file)
+    model_name = str_between_last(model->file->name, "/", ".");
+
   // calculate the required size of the shared buffers
   index_t vbo_size = 0;
   index_t ebo_size = 0;
   glb_buffer_view_t* arr_foreach(buffer_view, glb.buffer_views) {
     if (buffer_view->usage == GLB_VBO) {
-      vbo_size += buffer_view->byte_length;
+      buffer_view->byte_offset_gl = vbo_size;
+      vbo_size += align_4(buffer_view->byte_length);
     }
     else if (buffer_view->usage == GLB_EBO) {
-      ebo_size += buffer_view->byte_length;
+      buffer_view->byte_offset_gl = ebo_size;
+      ebo_size += align_4(buffer_view->byte_length);
     }
   }
 
@@ -230,33 +241,27 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
   glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
   glBufferData(GL_ARRAY_BUFFER, vbo_size, NULL, GL_STATIC_DRAW);
 
-  GLintptr offset = 0;
   arr_foreach(buffer_view, glb.buffer_views) {
     if (buffer_view->usage == GLB_VBO) {
       glBufferSubData(GL_ARRAY_BUFFER
-      , offset
+      , buffer_view->byte_offset_gl
       , buffer_view->byte_length
       , &glb.buffer.begin[buffer_view->byte_offset]
       );
-      buffer_view->byte_offset_gl = offset;
-      offset += buffer_view->byte_length;
     }
   }
 
   if (ebo_size > 0) {
-    glBindBuffer(GL_ARRAY_BUFFER, model->ebo);
-    glBufferData(GL_ARRAY_BUFFER, ebo_size, NULL, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, ebo_size, NULL, GL_STATIC_DRAW);
 
-    offset = 0;
     arr_foreach(buffer_view, glb.buffer_views) {
       if (buffer_view->usage == GLB_EBO) {
-        glBufferSubData(GL_ARRAY_BUFFER
-        , offset
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER
+        , buffer_view->byte_offset_gl
         , buffer_view->byte_length
         , &glb.buffer.begin[buffer_view->byte_offset]
         );
-        buffer_view->byte_offset_gl = offset;
-        offset += buffer_view->byte_length;
       }
     }
   }
@@ -264,19 +269,26 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
   // count primitive and mesh metadata to determine additional space required
   index_t mesh_count = glb.meshes->size;
   index_t prim_count = 0;
-  index_t strings_size = 0;
+  index_t strings_size = model_name.size;
   glb_mesh_t* arr_foreach(mesh, glb.meshes) {
     prim_count += mesh->primitives->size;
     strings_size += mesh->name.size;
   }
 
-  res_model_storage_arena_t storage =
-    _model_gen_arena_storage(mesh_count, prim_count, strings_size);
+  res_model_storage_arena_t storage = _model_gen_arena_storage(
+    mesh_count, prim_count, strings_size
+  );
+
+  index_t names_pos = 0;
+  model->storage_type = MODEL_STORAGE_ARENA;
+  model->storage_arena = storage.base;
+  model->pub.meshes = storage.meshes.view;
+  model->pub.primitives = storage.prims.view;
+  model->pub.name = slice_copy_to(model_name, storage.strings, &names_pos);
 
   // convert from GLB metadata formats to internal model format
   model_mesh_t* current_mesh = storage.meshes.begin;
   model_primitive_t* current_prim = storage.prims.begin;
-  index_t names_pos = 0;
 
   arr_foreach(mesh, glb.meshes) {
     current_mesh->name = slice_copy_to(mesh->name, storage.strings, &names_pos);
@@ -284,6 +296,7 @@ static void _model_build_glb_from_data(Model _model, view_byte_t data) {
 
     glb_primitive_t* arr_foreach(prim, mesh->primitives) {
       *current_prim = _convert_glb_prim(prim, glb.accessors, glb.buffer_views);
+      // TODO: for read-enabled storage, set prim->vertex_data here
       ++current_prim;
     }
 

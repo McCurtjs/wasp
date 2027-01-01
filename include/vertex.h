@@ -258,10 +258,8 @@ static const vertex_descriptor_t VD_SPRITES = {
   },
 };
 
-void    vertex_bind(vertex_format_t);
-index_t vertex_size(vertex_format_t);
-void    vertex_bind_as(vertex_format_t actual, vertex_format_t as);
+ushort  vertex_format_from_attributes(int type, int count, bool normalized);
 
-void    vertex_bind_desc(vertex_descriptor_t);
+void    vertex_bind(vertex_descriptor_t);
 
 #endif

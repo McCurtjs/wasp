@@ -369,6 +369,7 @@ static bool _check_accessors(DataTree json, model_glb_t* model) {
       accessor.element_size
         = accessor.component_count * accessor.component_size;
 
+      // TODO: index may be -1 if not present, indicating default-zero buffer
       if (accessor.buffer_view_index >= 0) {
         glb_buffer_view_t* buffer_view =
           arr_ref(model->buffer_views, accessor.buffer_view_index);
@@ -381,6 +382,13 @@ static bool _check_accessors(DataTree json, model_glb_t* model) {
         accessor.byte_length
           = (accessor.count - 1) * accessor.byte_stride
           + accessor.element_size;
+
+        if
+        ( accessor.byte_offset + accessor.byte_length > buffer_view->byte_length
+        ) {
+          model->error = S("Accessor byte range out of bounds for buffer view");
+          return false;
+        }
       }
 
       arr_insert_back(model->accessors, &accessor);
@@ -692,6 +700,7 @@ load_fail:
 void glb_cleanup(model_glb_t* glb) {
   if (!glb) return;
 
+  //dtree_delete(&(DataTree)glb->data); // TODO: delete crashes?
   arr_delete(&glb->buffer_views);
   arr_delete(&glb->accessors);
   arr_delete(&glb->materials);

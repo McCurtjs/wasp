@@ -30,7 +30,7 @@
 #include "model.h"
 #include "vertex.h"
 
-#include "data_view.h"
+#include "data_tree.h"
 #include "view_byte.h"
 #include "view_slice.h"
 #include "view_double.h"
@@ -147,6 +147,7 @@ typedef struct model_glb_t {
   Array accessors;
   Array materials;
   Array meshes;
+  
 } model_glb_t;
 
 // Resulting format can be either VF_UV_NORM or VF_UV_NORM_COLOR

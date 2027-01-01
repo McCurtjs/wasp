@@ -82,6 +82,7 @@ typedef struct model_primitive_t {
   CONST uint index_type;
   CONST uint mode;
   CONST uint vao;
+  CONST view_byte_t vertex_data;
 } model_primitive_t;
 
 #define con_type model_primitive_t
@@ -106,6 +107,7 @@ typedef struct _opaque_Model_t {
   CONST status_t    status;
   CONST slice_t     error;
   CONST view_mesh_t meshes;
+  CONST view_prim_t primitives;
 }* Model;
 
 Model       model_new_cube(void);

@@ -171,7 +171,7 @@ model_obj_t file_load_obj(slice_t text) {
 
   switch (model.vertex_descriptor.color[0].format) {
     case VF_UNUSED: model.verts = arr_new(vertex_uv_norm_t); break;
-    case VF_FLOAT3: model.verts = arr_new(vertex_uv_norm_color_t); break;
+    case VF_FLOAT_3: model.verts = arr_new(vertex_uv_norm_color_t); break;
     default: assert(false); break;
   }
 
